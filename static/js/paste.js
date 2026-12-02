@@ -278,12 +278,17 @@
     }
   });
 
-  const downloadBtn = document.getElementById('download-btn');
-  if (downloadBtn != null) {
-    document.getElementById('ask-claude').addEventListener('click', (e) => {
+  const askClaudeBtn = document.getElementById('ask-claude');
+  if (askClaudeBtn != null) {
+    askClaudeBtn.addEventListener('click', (e) => {
       e.preventDefault();
 
-      const prompt = `I'd like to discuss this page with you: ${downloadBtn.href}\n\nPlease read it and give me a short summary, then I'll ask follow-up questions.`;
+      // Link to this paste's page rather than the raw content URL. The page
+      // is a regular HTML document that references the content URL, which
+      // lets tools that only follow already-seen URLs reach the content too.
+      // origin + pathname drops any query string or #fragment.
+      const pasteURL = window.location.origin + window.location.pathname;
+      const prompt = `I'd like to discuss this page with you: ${pasteURL}\n\nPlease read it and give me a short summary, then I'll ask follow-up questions.`;
       window.open(
         'https://claude.ai/new?q=' + encodeURIComponent(prompt),
         '_blank',
