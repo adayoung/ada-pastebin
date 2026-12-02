@@ -95,10 +95,10 @@ pub async fn csp(
 
     // FIXME: This is kind of messy, but it works for now
     let policy = vec![
-        format!("default-src 'none'"),
+        "default-src 'none'".to_string(),
         format!("connect-src 'self' data: {}", s3_bucket_url),
-        format!("form-action 'self'"),
-        format!("frame-ancestors 'none'"),
+        "form-action 'self'".to_string(),
+        "frame-ancestors 'none'".to_string(),
         format!(
             "frame-src blob: {} https://challenges.cloudflare.com",
             s3_bucket_url
@@ -109,7 +109,7 @@ pub async fn csp(
             static_domain
         ),
         format!("style-src 'unsafe-inline' {}", static_domain),
-        format!("upgrade-insecure-requests"),
+        "upgrade-insecure-requests".to_string(),
     ];
 
     if let Ok(csp_header) = HeaderValue::from_str(&policy.join("; ").to_string()) {

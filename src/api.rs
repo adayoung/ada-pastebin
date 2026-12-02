@@ -142,7 +142,7 @@ pub async fn create(
         StatusCode::CREATED,
         Json(APISuccess {
             success: true,
-            url: format!("https://{}/pastebin/{}", hostname, &paste_id),
+            url: format!("https://{}/pastebin/{}", hostname, paste_id),
             paste_id,
         }),
     ).into_response())
@@ -168,7 +168,7 @@ pub async fn delete(
         StatusCode::OK,
         Json(APISuccess {
             success: true,
-            url: format!("https://{}/pastebin/{}", hostname, &paste_id),
+            url: format!("https://{}/pastebin/{}", hostname, paste_id),
             paste_id,
         }),
     ).into_response())
