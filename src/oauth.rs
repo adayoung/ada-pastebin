@@ -115,9 +115,9 @@ pub async fn finish(
     // Nom nom nom!
     clear_cookies(state, name, cookie_path, cookies);
 
-    let http_client = reqwest::ClientBuilder::new()
+    let http_client = oauth2::reqwest::Client::builder()
         // Following redirects opens the client up to SSRF vulnerabilities.
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(oauth2::reqwest::redirect::Policy::none())
         .build()
         .expect("Client should build");
 
