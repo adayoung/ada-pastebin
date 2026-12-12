@@ -5,9 +5,10 @@
 //! runs. So only the routes that really take pastes get a big body limit, and
 //! only a couple of those may be in flight at once.
 
+use crate::errors::json_error;
 use axum::{
     extract::{DefaultBodyLimit, Request},
-    http::{header::RETRY_AFTER, StatusCode},
+    http::{header::RETRY_AFTER, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::MethodRouter,
@@ -47,12 +48,18 @@ pub async fn limit_uploads(req: Request, next: Next) -> Response {
     // The permit is held until the response is ready, which includes reading
     // the request body in the handler's extractors.
     let Ok(_permit) = UPLOAD_PERMITS.try_acquire() else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            [(RETRY_AFTER, "5")],
-            "Busy with other pastes right now, please try again in a few seconds!",
-        )
-            .into_response();
+        let message = "Busy with other pastes right now, please try again in a few seconds!";
+
+        // The API always answers in JSON, the website in plain text
+        let mut response = if req.uri().path().starts_with("/pastebin/api/") {
+            json_error(StatusCode::SERVICE_UNAVAILABLE, message)
+        } else {
+            (StatusCode::SERVICE_UNAVAILABLE, message).into_response()
+        };
+        response
+            .headers_mut()
+            .insert(RETRY_AFTER, HeaderValue::from_static("5"));
+        return response;
     };
 
     next.run(req).await
@@ -66,6 +73,9 @@ mod tests {
         routing::{get, post},
         Router,
     };
+
+    // The upload slots are global, so the tests that use them take turns.
+    static SLOT_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     async fn body_len(body: Bytes) -> String {
         body.len().to_string()
@@ -109,6 +119,8 @@ mod tests {
     // how /pastebin/ is wired up. Page loads must never be turned away.
     #[tokio::test]
     async fn busy_uploads_are_turned_away_but_gets_and_later_uploads_work() {
+        let _serial = SLOT_TESTS.lock().await;
+
         let app = Router::new().route(
             "/up",
             get(|| async { "page" }).merge(paste_upload(post(body_len))),
@@ -129,5 +141,36 @@ mod tests {
 
         drop(held);
         assert_eq!(post_bytes(&url, 10).await.status(), 200);
+    }
+
+    // Uses its own app, but the same global slots as the test above, so the two
+    // tests must not hold them at the same time.
+    #[tokio::test]
+    async fn busy_api_uploads_get_a_json_error() {
+        let _serial = SLOT_TESTS.lock().await;
+
+        let app = Router::new()
+            .route("/pastebin/api/v1/create", paste_upload(post(body_len)))
+            .route("/pastebin/", paste_upload(post(body_len)));
+        let base = serve(app).await;
+
+        let held = UPLOAD_PERMITS
+            .acquire_many(MAX_CONCURRENT_UPLOADS as u32)
+            .await
+            .unwrap();
+
+        let api = post_bytes(&format!("{base}/pastebin/api/v1/create"), 10).await;
+        assert_eq!(api.status(), 503);
+        assert_eq!(api.headers()["retry-after"], "5");
+        assert_eq!(api.headers()["content-type"], "application/json");
+        let body: serde_json::Value = serde_json::from_str(&api.text().await.unwrap()).unwrap();
+        assert_eq!(body["success"], false);
+
+        // The website keeps its plain text response
+        let web = post_bytes(&format!("{base}/pastebin/"), 10).await;
+        assert_eq!(web.status(), 503);
+        assert!(web.headers()["content-type"].to_str().unwrap().starts_with("text/plain"));
+
+        drop(held);
     }
 }
