@@ -17,7 +17,7 @@ use std::sync::Arc;
 use tower_cookies::{CookieManagerLayer, Cookies, Key};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 mod api;
 mod cloudflare;
@@ -26,6 +26,7 @@ mod discord;
 mod errors;
 mod forms;
 mod gdrive;
+mod limits;
 mod oauth;
 mod paste;
 mod recaptcha;
@@ -82,18 +83,6 @@ async fn main() -> Result<(), anyhow::Error> {
         cloudflare::cleanup_cache(&cache_state, true, true).await;
     });
 
-    let shutdown_state = shared_state.clone();
-    tokio::spawn(async move {
-        runtime::shutdown_signal().await;
-        info!("Shutting down...");
-        tokio::join!(
-            paste::update_views(&shutdown_state, false),
-            cloudflare::cleanup_cache(&shutdown_state, false, true),
-        );
-        shutdown_state.db.close().await;
-        std::process::exit(0);
-    });
-
     let bind_addr = format!(
         "{}:{}",
         shared_state.config.bind_addr, shared_state.config.port
@@ -121,16 +110,17 @@ async fn main() -> Result<(), anyhow::Error> {
             "https://play.starmourn.com",
         ].map(|url| url.parse().expect("valid origin URL")));
 
-    // build our application with routes
+    // build our application with routes. Only the two paste upload routes get the
+    // big body limit; everything else gets the small default set below.
     let app = Router::new()
-        .route("/pastebin/api/v1/create", post(api::create))
+        .route("/pastebin/api/v1/create", limits::paste_upload(post(api::create)))
         .route("/pastebin/api/v1/{paste_id}", delete(api::delete))
         .layer(cors)
         .route("/pastebin/api/v1/about", get(api::about))
-        .route("/pastebin/", get(pastebin).post(newpaste))
+        .route("/pastebin/", get(pastebin).merge(limits::paste_upload(post(newpaste))))
         .route("/pastebin/{paste_id}", get(getpaste).patch(editpaste).delete(delpaste))
         .route("/pastebin/auth/logout", post(logout))
-        .layer(DefaultBodyLimit::max(32 * 1024 * 1024)) // 32MB is a lot of log!
+        .layer(DefaultBodyLimit::max(limits::SMALL_BODY_LIMIT))
         .layer(CsrfLayer::new(csrf_config))
         .route("/pastebin/auth/discord/start", get(discord::start))
         .route("/pastebin/auth/discord/finish", get(discord::finish))
@@ -156,15 +146,49 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/robots.txt", get(robots))
         .route("/health", get(health))
         .fallback(notfound)
-        .with_state(shared_state);
+        .with_state(shared_state.clone());
 
     // run it
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     info!("listening on {}", listener.local_addr().unwrap());
-    axum::serve(listener, app).await?;
+
+    // On a shutdown signal, stop taking new connections and let in-flight
+    // requests finish, then flush whatever is still in memory. The drain is
+    // bounded: Fly kills us shortly after the signal (5s unless configured
+    // otherwise), and the final flush matters more than a slow client does.
+    let (drain_tx, drain_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = axum::serve(listener, app).with_graceful_shutdown(async {
+        let _ = drain_rx.await;
+    });
+    let mut server = tokio::spawn(async move { server.await });
+
+    tokio::select! {
+        result = &mut server => {
+            // The server stopped by itself, which only happens on an error.
+            result??;
+        }
+        _ = runtime::shutdown_signal() => {
+            info!("Shutting down...");
+            let _ = drain_tx.send(());
+            if tokio::time::timeout(SHUTDOWN_DRAIN_TIMEOUT, &mut server).await.is_err() {
+                warn!("Some requests were still running after {:?}, flushing anyway", SHUTDOWN_DRAIN_TIMEOUT);
+            }
+        }
+    }
+
+    // In-flight requests are done (or given up on), so nothing new will be
+    // counted after this.
+    tokio::join!(
+        paste::update_views(&shared_state, false),
+        cloudflare::cleanup_cache(&shared_state, false, true),
+    );
+    shared_state.db.close().await;
 
     Ok(())
 }
+
+/// How long to wait for in-flight requests on shutdown before flushing anyway.
+const SHUTDOWN_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[allow(dead_code)]
 async fn index(State(state): State<Arc<runtime::AppState>>) -> templates::BaseTemplate {
