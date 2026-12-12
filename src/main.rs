@@ -70,12 +70,16 @@ async fn main() -> Result<(), anyhow::Error> {
     discord::init_discord_client(&shared_state);
     gdrive::init_drive_client(&shared_state);
 
-    let timer_state = shared_state.clone();
+    // Each background loop gets its own task. In a single join!, a panic in one
+    // loop would take the other one down with it.
+    let views_state = shared_state.clone();
     tokio::spawn(async move {
-        tokio::join!(
-            paste::update_views(&timer_state, true),
-            cloudflare::cleanup_cache(&timer_state, true, true),
-        );
+        paste::update_views(&views_state, true).await;
+    });
+
+    let cache_state = shared_state.clone();
+    tokio::spawn(async move {
+        cloudflare::cleanup_cache(&cache_state, true, true).await;
     });
 
     let shutdown_state = shared_state.clone();

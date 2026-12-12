@@ -38,11 +38,17 @@ pub async fn purge_cache(state: &runtime::AppState, now: bool) {
         let mut request_data = std::collections::HashMap::new();
         request_data.insert("files", urls);
 
+        let auth_value = match HeaderValue::from_str(&format!("Bearer {}", state.config.cloudflare_api_key)) {
+            Ok(value) => value,
+            Err(err) => {
+                error!("Cloudflare API key is not a valid header value: {}", err);
+                queue().clear_async().await;
+                return;
+            }
+        };
+
         let mut headers = HeaderMap::new();
-        headers.insert(
-            AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {}", state.config.cloudflare_api_key)).unwrap(),
-        );
+        headers.insert(AUTHORIZATION, auth_value);
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
         match get_client()
@@ -54,10 +60,11 @@ pub async fn purge_cache(state: &runtime::AppState, now: bool) {
         {
             Ok(response) => {
                 if !response.status().is_success() {
-                    error!(
-                        "Failed to purge cloudflare cache: {}",
-                        response.text().await.unwrap()
-                    );
+                    let body = response
+                        .text()
+                        .await
+                        .unwrap_or_else(|err| format!("<unreadable response body: {}>", err));
+                    error!("Failed to purge cloudflare cache: {}", body);
                     // TODO: Requeue failed s3_keys again for cache purge
                 }
             }
