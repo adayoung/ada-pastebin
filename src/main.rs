@@ -26,6 +26,7 @@ mod discord;
 mod errors;
 mod forms;
 mod gdrive;
+mod limits;
 mod oauth;
 mod paste;
 mod recaptcha;
@@ -121,16 +122,17 @@ async fn main() -> Result<(), anyhow::Error> {
             "https://play.starmourn.com",
         ].map(|url| url.parse().expect("valid origin URL")));
 
-    // build our application with routes
+    // build our application with routes. Only the two paste upload routes get the
+    // big body limit; everything else gets the small default set below.
     let app = Router::new()
-        .route("/pastebin/api/v1/create", post(api::create))
+        .route("/pastebin/api/v1/create", limits::paste_upload(post(api::create)))
         .route("/pastebin/api/v1/{paste_id}", delete(api::delete))
         .layer(cors)
         .route("/pastebin/api/v1/about", get(api::about))
-        .route("/pastebin/", get(pastebin).post(newpaste))
+        .route("/pastebin/", get(pastebin).merge(limits::paste_upload(post(newpaste))))
         .route("/pastebin/{paste_id}", get(getpaste).patch(editpaste).delete(delpaste))
         .route("/pastebin/auth/logout", post(logout))
-        .layer(DefaultBodyLimit::max(32 * 1024 * 1024)) // 32MB is a lot of log!
+        .layer(DefaultBodyLimit::max(limits::SMALL_BODY_LIMIT))
         .layer(CsrfLayer::new(csrf_config))
         .route("/pastebin/auth/discord/start", get(discord::start))
         .route("/pastebin/auth/discord/finish", get(discord::finish))
