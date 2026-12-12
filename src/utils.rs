@@ -142,7 +142,19 @@ pub async fn compress(content: &str, s3_content: &mut Vec<u8>, destination: &Val
         return Ok("identity".to_string());
     }
 
-    let mut encoder = CompressorWriter::new(s3_content, 4096, 6, 22);
+    // Brotli is pure CPU work and a big paste can keep a thread busy for a while.
+    // Run directly on the async runtime, that would stall every other request
+    // (and /health) on the same worker. block_in_place tells the runtime to move
+    // its other tasks to another thread first. We use it instead of spawn_blocking
+    // because it can borrow `content`, so we don't copy up to 32MB just to hand
+    // it over. (It needs the multi-threaded runtime, which #[tokio::main] gives us.)
+    tokio::task::block_in_place(|| brotli_compress(content, s3_content))?;
+
+    Ok("br".to_string())
+}
+
+fn brotli_compress(content: &str, out: &mut Vec<u8>) -> Result<(), PastebinError> {
+    let mut encoder = CompressorWriter::new(out, 4096, 6, 22);
     if let Err(err) = encoder.write_all(content.as_bytes()) {
         error!("Failed to write compressed content: {}", err);
         return Err(PastebinError::Internal(err.to_string()));
@@ -153,7 +165,9 @@ pub async fn compress(content: &str, s3_content: &mut Vec<u8>, destination: &Val
         return Err(PastebinError::Internal(err.to_string()));
     };
 
-    Ok("br".to_string())
+    // The encoder finishes the brotli stream when it's dropped here, so the
+    // output is complete by the time we return.
+    Ok(())
 }
 
 pub fn get_cookie_name(state: &Arc<runtime::AppState>, name: &str) -> String {
@@ -208,4 +222,42 @@ pub fn get_user_id(
     }
 
     (None, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    // compress() uses block_in_place, which needs the multi-threaded runtime
+    // (the same one #[tokio::main] gives the real app).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn compress_round_trips_through_brotli() {
+        let content = "The quick brown fox \u{1F98A} jumps over the lazy dog.\n".repeat(5000);
+        let mut out = Vec::new();
+
+        let encoding = compress(&content, &mut out, &ValidDestination::DataStore)
+            .await
+            .unwrap();
+
+        assert_eq!(encoding, "br");
+        assert!(out.len() < content.len() / 10, "should compress well");
+
+        let mut decoded = String::new();
+        brotli::Decompressor::new(out.as_slice(), 4096)
+            .read_to_string(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, content);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tiny_pastes_and_drive_uploads_stay_uncompressed() {
+        let mut out = Vec::new();
+        let encoding = compress("meow", &mut out, &ValidDestination::DataStore).await.unwrap();
+        assert_eq!((encoding.as_str(), out.as_slice()), ("identity", b"meow".as_slice()));
+
+        let big = "meow ".repeat(1000);
+        let encoding = compress(&big, &mut out, &ValidDestination::GDrive).await.unwrap();
+        assert_eq!((encoding.as_str(), out.as_slice()), ("identity", big.as_bytes()));
+    }
 }
