@@ -78,13 +78,6 @@ async fn identify_user(
         _ => return Err(PastebinError::Auth("Invalid API token!".to_string())),
     };
 
-    // Check if the user is rate limited
-    if rate_limited(state, &user_id).await {
-        return Err(PastebinError::TooMany(
-            "Eep slow down! Come back tomorrow!@".to_string(),
-        ));
-    }
-
     // Check if user's token has not been revoked
     let token_present: bool = match query_scalar!(
         r#"SELECT EXISTS(SELECT 1 FROM api_tokens WHERE user_id=$1 AND token=$2)"#,
@@ -101,7 +94,8 @@ async fn identify_user(
     };
 
     if !token_present {
-        warn!("Token not found for user: {} | {}", user_id, token);
+        // Never log the token itself, it's a bearer secret!
+        warn!("Token not found for user: {}", user_id);
         return Err(PastebinError::Auth("Invalid API token! Please generate a new one".to_string()));
     }
 
@@ -115,6 +109,14 @@ pub async fn create(
     JsonForm(payload): JsonForm<forms::PasteAPIForm>,
 ) -> Result<Response, PastebinError> {
     let (user_id, session_id) = identify_user(&state, headers).await?;
+
+    // The daily limit is on creating pastes only, so it lives here and not in
+    // identify_user. Otherwise a user at their limit couldn't even delete pastes!
+    if rate_limited(&state, &user_id).await {
+        return Err(PastebinError::TooMany(
+            "Eep slow down! Come back tomorrow!@".to_string(),
+        ));
+    }
 
     let payload = forms::PasteForm {
         content: payload.content,
