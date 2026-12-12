@@ -54,8 +54,11 @@ fn generate_paste_id() -> String {
     paste_id
 }
 
+/// The most tags a paste can have (see clean_title_tags).
+const MAX_TAGS: usize = 15;
+
 pub fn fix_tags(tags: &Option<String>) -> Vec<String> {
-    // Limit tags to 15 of no more than 15 alphanumeric each
+    // Tags are no more than 15 alphanumeric characters each
     let tags: Vec<String> = tags
         .clone()
         .unwrap_or_default()
@@ -159,12 +162,13 @@ impl Paste {
         let tags = fix_tags(tags);
         let mut unique_tags: Vec<String> = vec![];
         for tag in tags.iter() {
-            if !unique_tags.contains(tag) {
-                unique_tags.push(tag.clone());
+            // Check before adding, so we stop at exactly MAX_TAGS
+            if unique_tags.len() >= MAX_TAGS {
+                break;
             }
 
-            if unique_tags.len() > 15 {
-                break;
+            if !unique_tags.contains(tag) {
+                unique_tags.push(tag.clone());
             }
         }
         (title, unique_tags)
@@ -553,5 +557,43 @@ pub async fn update_views(state: &runtime::AppState, do_sleep: bool) {
         if !do_sleep {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tags(input: &str) -> Vec<String> {
+        Paste::clean_title_tags(&None, &Some(input.to_string())).1
+    }
+
+    #[test]
+    fn keeps_at_most_max_tags() {
+        let many = (1..=20).map(|n| format!("tag{n}")).collect::<Vec<_>>().join(" ");
+        let cleaned = tags(&many);
+
+        assert_eq!(cleaned.len(), MAX_TAGS);
+        // The first ones win, in order
+        assert_eq!(cleaned.first().unwrap(), "tag1");
+        assert_eq!(cleaned.last().unwrap(), "tag15");
+    }
+
+    #[test]
+    fn exactly_max_tags_are_all_kept() {
+        let exact = (1..=MAX_TAGS).map(|n| format!("tag{n}")).collect::<Vec<_>>().join(" ");
+        assert_eq!(tags(&exact).len(), MAX_TAGS);
+    }
+
+    #[test]
+    fn duplicates_dont_use_up_the_limit() {
+        // 30 tags but only 3 are unique
+        let dupes = "meow woof moo ".repeat(10);
+        assert_eq!(tags(&dupes), vec!["meow", "woof", "moo"]);
+    }
+
+    #[test]
+    fn tags_are_lowercased_and_stripped() {
+        assert_eq!(tags("Fox! #Kitty  bun-ny"), vec!["fox", "kitty", "bunny"]);
     }
 }
