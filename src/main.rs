@@ -443,6 +443,9 @@ async fn getdrivecontent(
     }
 }
 
+/// Deepest search page we'll serve (10 pastes per page).
+const MAX_SEARCH_PAGE: i64 = 1000;
+
 async fn search(
     State(state): State<Arc<runtime::AppState>>,
     headers: HeaderMap,
@@ -458,10 +461,14 @@ async fn search(
         return Err(errors::PastebinError::Validation("Tags parameter is empty".to_string()));
     }
 
+    // Pages below 1 would give Postgres a negative OFFSET (an error), and giant
+    // values would be slow or overflow. One past the max is allowed through so
+    // it gets a clean empty page instead of an error.
     let page: i64 = params
         .get("page")
         .map(|s| s.parse().unwrap_or(1))
-        .unwrap_or(1);
+        .unwrap_or(1)
+        .clamp(1, MAX_SEARCH_PAGE + 1);
 
     if !headers.contains_key("X-Requested-With") {
         let (user_id, _) = utils::get_user_id(&state, &cookies);
@@ -472,7 +479,11 @@ async fn search(
         return Ok(templates::HtmlTemplate(template).into_response());
     }
 
-    let pastes = paste::Paste::search(&state.db, &tags, page).await?;
+    let pastes = if page > MAX_SEARCH_PAGE {
+        Vec::new()
+    } else {
+        paste::Paste::search(&state.db, &tags, page).await?
+    };
 
     #[derive(Serialize)]
     #[serde(untagged)]
