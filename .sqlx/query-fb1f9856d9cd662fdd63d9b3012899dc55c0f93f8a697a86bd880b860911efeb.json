@@ -6,72 +6,156 @@
       {
         "ordinal": 0,
         "name": "paste_id",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "paste_id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "user_id",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "user_id"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "session_id",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "session_id"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "title",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "title"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "tags",
-        "type_info": "VarcharArray"
+        "type_info": "VarcharArray",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "tags"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "format",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "format"
+          }
+        }
       },
       {
         "ordinal": 6,
         "name": "date",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "date"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "gdriveid",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "gdriveid"
+          }
+        }
       },
       {
         "ordinal": 8,
         "name": "gdrivedl",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "gdrivedl"
+          }
+        }
       },
       {
         "ordinal": 9,
         "name": "s3_key",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "s3_key"
+          }
+        }
       },
       {
         "ordinal": 10,
         "name": "rcscore",
-        "type_info": "Numeric"
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "rcscore"
+          }
+        }
       },
       {
         "ordinal": 11,
         "name": "views",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "views"
+          }
+        }
       },
       {
         "ordinal": 12,
         "name": "last_seen",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "last_seen"
+          }
+        }
       },
       {
         "ordinal": 13,
         "name": "encrypted",
-        "type_info": "Bool"
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "encrypted"
+          }
+        }
       }
     ],
     "parameters": {

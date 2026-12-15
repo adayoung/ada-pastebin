@@ -1,12 +1,13 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT COUNT(id) FROM pastebin WHERE user_id=$1 AND date::date = CURRENT_DATE",
+  "query": "SELECT COUNT(id) FROM pastebin WHERE user_id=$1 AND date >= date_trunc('day', now())",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
         "name": "count",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -18,5 +19,5 @@
       null
     ]
   },
-  "hash": "e991c85710165861481ecd57f879a0e79688f935583c7429460c54d560e89448"
+  "hash": "9480f0159b812079726fe789fa1a7ba0dfd8c8e1145d4e41b5814bcb97450446"
 }

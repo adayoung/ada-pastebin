@@ -21,7 +21,7 @@ const DAILY_LIMIT: u8 = 50; // we allow 50 pastes per user per day
 
 async fn get_count(state: &Arc<runtime::AppState>, user_id: &str) -> u8 {
     let count: i64 = match query_scalar!(
-        r#"SELECT COUNT(id) FROM pastebin WHERE user_id=$1 AND date::date = CURRENT_DATE"#,
+        r#"SELECT COUNT(id) FROM pastebin WHERE user_id=$1 AND date >= date_trunc('day', now())"#,
         user_id
     ).fetch_one(&state.db).await {
         Ok(cnt) => cnt.unwrap_or(0),

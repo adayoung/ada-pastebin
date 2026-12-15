@@ -6,32 +6,68 @@
       {
         "ordinal": 0,
         "name": "paste_id",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "paste_id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "title",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "title"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "tags",
-        "type_info": "VarcharArray"
+        "type_info": "VarcharArray",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "tags"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "format",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "format"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "date",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "date"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "views",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "views"
+          }
+        }
       }
     ],
     "parameters": {
