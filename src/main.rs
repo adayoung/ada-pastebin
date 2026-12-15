@@ -2,7 +2,7 @@ use axum::{
     body::Body,
     extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, LOCATION},
-    http::{HeaderMap, Method, StatusCode},
+    http::{HeaderMap, HeaderName, Method, StatusCode},
     middleware,
     response::{IntoResponse, Json, Redirect, Response},
     routing::{delete, get, post},
@@ -187,6 +187,8 @@ async fn main() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
+const X_ROBOTS_TAG: HeaderName = HeaderName::from_static("x-robots-tag");
+
 /// How long to wait for in-flight requests on shutdown before flushing anyway.
 const SHUTDOWN_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -306,7 +308,14 @@ async fn getpaste(
         owned,
     };
 
-    Ok((token, templates::HtmlTemplate(template)).into_response())
+    // Pastes shouldn't show up in search engines: it keeps spammers from using
+    // this site to get their links ranked, and keeps people's logs out of results.
+    Ok((
+        [(X_ROBOTS_TAG, "noindex")],
+        token,
+        templates::HtmlTemplate(template),
+    )
+        .into_response())
 }
 
 async fn editpaste(

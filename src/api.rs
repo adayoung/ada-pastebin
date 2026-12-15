@@ -1,13 +1,15 @@
-use crate::errors::PastebinError;
+use crate::errors::{ApiError, PastebinError};
 use crate::forms;
 use crate::paste;
 use crate::runtime;
 use crate::templates;
 use crate::utils;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Json as JsonForm, Path, State};
 use axum_extra::{TypedHeader, headers::Host};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json, Response};
+use chrono::Utc;
 use serde::Serialize;
 use sqlx::Error::RowNotFound;
 use sqlx::{query, query_scalar};
@@ -36,6 +38,24 @@ async fn get_count(state: &Arc<runtime::AppState>, user_id: &str) -> u8 {
 /// for it), so the limit holds no matter how many instances are running.
 async fn rate_limited(state: &Arc<runtime::AppState>, user_id: &str) -> bool {
     get_count(state, user_id).await >= DAILY_LIMIT
+}
+
+/// How long until the daily limit starts over, for the Retry-After header.
+/// The count is per calendar day (CURRENT_DATE in Postgres), so this assumes
+/// the database runs in UTC. It's only a hint for clients, so being off by the
+/// time zone difference would be harmless.
+fn seconds_until_utc_midnight() -> u64 {
+    let now = Utc::now();
+    let next_midnight = now
+        .date_naive()
+        .succ_opt()
+        .and_then(|day| day.and_hms_opt(0, 0, 0))
+        .map(|midnight| midnight.and_utc());
+
+    match next_midnight {
+        Some(midnight) => (midnight - now).num_seconds().max(1) as u64,
+        None => 3600,
+    }
 }
 
 #[derive(Serialize)]
@@ -106,16 +126,20 @@ pub async fn create(
     State(state): State<Arc<runtime::AppState>>,
     headers: HeaderMap,
     TypedHeader(hostname): TypedHeader<Host>,
-    JsonForm(payload): JsonForm<forms::PasteAPIForm>,
-) -> Result<Response, PastebinError> {
+    // Taking the Result ourselves, so a bad body is answered in JSON like every
+    // other API error (and not with axum's plain text one).
+    payload: Result<JsonForm<forms::PasteAPIForm>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let JsonForm(payload) = payload?;
     let (user_id, session_id) = identify_user(&state, headers).await?;
 
     // The daily limit is on creating pastes only, so it lives here and not in
     // identify_user. Otherwise a user at their limit couldn't even delete pastes!
     if rate_limited(&state, &user_id).await {
-        return Err(PastebinError::TooMany(
-            "Eep slow down! Come back tomorrow!@".to_string(),
-        ));
+        return Err(ApiError::from(PastebinError::TooMany(
+            "Eep slow down! Come back tomorrow!".to_string(),
+        ))
+        .with_retry_after(seconds_until_utc_midnight()));
     }
 
     let payload = forms::PasteForm {
@@ -155,7 +179,7 @@ pub async fn delete(
     headers: HeaderMap,
     TypedHeader(hostname): TypedHeader<Host>,
     Path(paste_id): Path<String>,
-) -> Result<Response, PastebinError> {
+) -> Result<Response, ApiError> {
     let (user_id, _) = identify_user(&state, headers).await?;
 
     let paste = paste::Paste::get(&state.db, &paste_id).await?;
@@ -163,7 +187,7 @@ pub async fn delete(
     if Some(&user_id) == paste.user_id.as_ref() {
         paste.delete(&state).await?;
     } else {
-        return Err(PastebinError::Auth("You don't own this paste!".to_string()));
+        return Err(PastebinError::Auth("You don't own this paste!".to_string()).into());
     }
 
     Ok((
@@ -227,4 +251,15 @@ pub async fn about(
         api_key,
     };
     Ok(templates::HtmlTemplate(template).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retry_after_is_somewhere_within_the_next_day() {
+        let seconds = seconds_until_utc_midnight();
+        assert!((1..=86_400).contains(&seconds), "got {seconds}");
+    }
 }
