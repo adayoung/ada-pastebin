@@ -127,6 +127,7 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/pastebin/auth/gdrive/start", get(gdrive::auth_start))
         .route("/pastebin/auth/gdrive/finish", get(gdrive::auth_finish))
         .route("/pastebin/about", get(about))
+        .route("/pastebin/mypastes", get(mypastes))
         .route("/pastebin/search/", get(search))
         .route("/pastebin/s3-proxy/{*object_key}", get(gets3content))
         .route("/pastebinc/{paste_id}/content", get(getdrivecontent))
@@ -478,6 +479,63 @@ async fn getdrivecontent(
 
 /// Deepest search page we'll serve (10 pastes per page).
 const MAX_SEARCH_PAGE: i64 = 1000;
+
+/// Pasted per page on the "my pastes" page.
+const MY_PASTES_PER_PAGE: i64 = 10;
+
+async fn mypastes(
+    State(state): State<Arc<runtime::AppState>>,
+    cookies: Cookies,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, errors::PastebinError> {
+    // Logged in users only.
+    let (user_id, _) = utils::get_user_id(&state, &cookies);
+    let Some(user_id) = user_id else {
+        return Err(errors::PastebinError::Auth("You must be signed in!".to_string()));
+    };
+
+    let tags = paste::fix_tags(&params.get("tags").cloned());
+    let title = params
+        .get("title")
+        .map(|s| s.trim().chars().take(50).collect::<String>())
+        .unwrap_or_default();
+
+    // Same clamping as search: negative pages would give Postgres a bad OFFSET,
+    // huge ones would be slow. One past the last page is fine and renders empty.
+    let page: i64 = params
+        .get("page")
+        .map(|s| s.parse().unwrap_or(1))
+        .unwrap_or(1)
+        .clamp(1, MAX_SEARCH_PAGE + 1);
+
+    let (pastes, total) = if page > MAX_SEARCH_PAGE {
+        (Vec::new(), 0)
+    } else {
+        paste::Paste::list_for_user(&state.db, &user_id, &tags, &title, page).await?
+    };
+
+    let pages = (total / MY_PASTES_PER_PAGE) + if total % MY_PASTES_PER_PAGE > 0 { 1 } else { 0 };
+    let pages = pages.max(1);
+    let page = page.min(pages);
+
+    let template = templates::MyPastesTemplate {
+        static_domain: state.config.static_domain.clone(),
+        user_id: Some(user_id),
+        pastes,
+        page,
+        pages,
+        total,
+        tags: params.get("tags").cloned().unwrap_or_default(),
+        title,
+    };
+
+    // A user's own list of pastes shouldn't end up in search engines either.
+    Ok((
+        [(X_ROBOTS_TAG, "noindex")],
+        templates::HtmlTemplate(template),
+    )
+        .into_response())
+}
 
 async fn search(
     State(state): State<Arc<runtime::AppState>>,

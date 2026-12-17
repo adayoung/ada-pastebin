@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPool;
 use sqlx::types::chrono::DateTime;
 use sqlx::Error::RowNotFound;
-use sqlx::{query, query_as, FromRow};
+use sqlx::{query, query_as, query_scalar, FromRow};
 use std::sync::OnceLock;
 use tokio::time::{sleep, Duration};
 use tracing::error;
@@ -147,6 +147,25 @@ pub struct SearchPaste {
     pub format: PasteFormat,
     pub date: DateTime<Utc>,
     pub views: i64,
+}
+
+impl SearchPaste {
+    /// The date as "YYYY-MM-DD HH:MM", for templates that can't format a
+    /// DateTime themselves.
+    pub fn get_date(&self) -> String {
+        self.date.format("%Y-%m-%d %H:%M").to_string()
+    }
+
+    pub fn get_title(&self) -> String {
+        match self.title.as_deref() {
+            Some("") | None => self.paste_id.clone(),
+            Some(title) => title.to_string(),
+        }
+    }
+
+    pub fn get_tags(&self) -> Vec<String> {
+        self.tags.clone().unwrap_or_default()
+    }
 }
 
 impl Paste {
@@ -461,6 +480,61 @@ impl Paste {
         .await?;
 
         Ok(pastes)
+    }
+
+    /// The user's own pastes, newest first, for the "my pastes" page.
+    ///
+    /// `tags` are matched the same way as in search (the paste must have all of
+    /// them) and `title` is a case-insensitive substring; empty filters match
+    /// everything. Pagination is 10 per page like search, and the row count is
+    /// returned alongside so the template can render prev/next links.
+    pub async fn list_for_user(
+        db: &PgPool,
+        user_id: &str,
+        tags: &Vec<String>,
+        title: &str,
+        page: i64,
+    ) -> Result<(Vec<SearchPaste>, i64), PastebinError> {
+        let offset = (page - 1) * 10;
+
+        let pastes = query_as!(
+            SearchPaste,
+            r#"
+            SELECT paste_id, title, tags, format, date, views
+            FROM pastebin
+            WHERE
+                user_id = $1
+                AND tags @> $2::varchar[]
+                AND ($3::varchar IS NULL OR LOWER(title) LIKE '%' || LOWER($3) || '%')
+            ORDER BY date DESC
+            LIMIT 10
+            OFFSET $4
+            "#,
+            user_id,
+            tags,
+            (!title.is_empty()).then(|| title.to_string()),
+            offset,
+        )
+        .fetch_all(db)
+        .await?;
+
+        let count = query_scalar!(
+            r#"
+            SELECT COUNT(*) AS "count!"
+            FROM pastebin
+            WHERE
+                user_id = $1
+                AND tags @> $2::varchar[]
+                AND ($3::varchar IS NULL OR LOWER(title) LIKE '%' || LOWER($3) || '%')
+            "#,
+            user_id,
+            tags,
+            (!title.is_empty()).then(|| title.to_string()),
+        )
+        .fetch_one(db)
+        .await?;
+
+        Ok((pastes, count))
     }
 
     pub fn get_content_url(&self, s3_bucket_url: &str) -> String {

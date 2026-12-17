@@ -1,4 +1,4 @@
-use crate::paste::Paste;
+use crate::paste::{Paste, SearchPaste};
 use askama::Template;
 use axum::{
     http::StatusCode,
@@ -70,6 +70,19 @@ pub struct PasteTemplate {
 pub struct SearchTemplate {
     pub static_domain: String,
     pub user_id: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "mypastes.html.j2")]
+pub struct MyPastesTemplate {
+    pub static_domain: String,
+    pub user_id: Option<String>,
+    pub pastes: Vec<SearchPaste>,
+    pub page: i64,
+    pub pages: i64,
+    pub total: i64,
+    pub tags: String,
+    pub title: String,
 }
 
 #[derive(Template)]
