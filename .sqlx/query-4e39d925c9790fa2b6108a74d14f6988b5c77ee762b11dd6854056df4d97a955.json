@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COUNT(*) AS \"count!\"\n            FROM pastebin\n            WHERE\n                user_id = $1\n                AND tags @> $2::varchar[]\n                AND ($3::varchar IS NULL OR LOWER(title) LIKE '%' || LOWER($3) || '%')\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "VarcharArray",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4e39d925c9790fa2b6108a74d14f6988b5c77ee762b11dd6854056df4d97a955"
+}
