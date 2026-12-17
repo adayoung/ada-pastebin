@@ -5,17 +5,19 @@ use crate::runtime;
 use crate::templates;
 use crate::utils;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Json as JsonForm, Path, State};
+use axum::extract::{Form, Json as JsonForm, Path, State};
+use axum_csrf::CsrfToken;
 use axum_extra::{TypedHeader, headers::Host};
+use axum::http::header::CACHE_CONTROL;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Json, Response};
+use axum::response::{IntoResponse, Json, Redirect, Response};
 use chrono::Utc;
 use serde::Serialize;
 use sqlx::Error::RowNotFound;
 use sqlx::{query, query_scalar};
 use std::sync::Arc;
 use tower_cookies::Cookies;
-use tracing::{error, warn};
+use tracing::{error, info, warn};
 
 const DAILY_LIMIT: u8 = 50; // we allow 50 pastes per user per day
 
@@ -200,9 +202,15 @@ pub async fn delete(
     ).into_response())
 }
 
+fn new_token(state: &Arc<runtime::AppState>, user_id: &str) -> Result<String, PastebinError> {
+    utils::mint_api_token(state, user_id)
+        .ok_or_else(|| PastebinError::Internal("Failed to mint an API token".to_string()))
+}
+
 pub async fn about(
     State(state): State<Arc<runtime::AppState>>,
     cookies: Cookies,
+    csrf: CsrfToken,
 ) -> Result<Response, PastebinError> {
     let (user_id, _) = utils::get_user_id(&state, &cookies);
 
@@ -211,6 +219,7 @@ pub async fn about(
             static_domain: state.config.static_domain.clone(),
             user_id,
             api_key: "".to_string(),
+            csrf_token: "".to_string(),
         };
         return Ok(templates::HtmlTemplate(template).into_response());
     }
@@ -220,37 +229,73 @@ pub async fn about(
     let api_key: String = match query_scalar!(
         r#"SELECT token FROM api_tokens WHERE user_id=$1 LIMIT 1"#,
         &user_id
-    ).fetch_one(&state.db).await {
-        Ok(token) => token,
-        Err(err) => match err {
-            RowNotFound => {
-                let token = cookies.get(utils::get_cookie_name(&state, "_app_session")
-                    .as_str()).map(|c| c.value().to_string()).unwrap_or_default();
-
-                query!(
-                    r#"
-                    INSERT INTO api_tokens (user_id, token)
-                    VALUES ($1, $2)
-                    ON CONFLICT (user_id) DO UPDATE
-                    SET token=$2
-                    "#,
-                    &user_id,
-                    &token,
-                ).execute(&state.db).await?;
-                token
-            }
-            _ => {
-                return Err(PastebinError::Database(err));
-            }
-        },
+    ).fetch_optional(&state.db).await? {
+        Some(token) => token,
+        None => {
+            // First visit: mint a token of its own, so the API key is never the
+            // browser's session cookie. If two tabs race here, whoever got in
+            // first wins and both pages show that one (the no-op update is what
+            // makes RETURNING hand back the existing row).
+            let token = new_token(&state, &user_id)?;
+            query_scalar!(
+                r#"
+                INSERT INTO api_tokens (user_id, token)
+                VALUES ($1, $2)
+                ON CONFLICT (user_id) DO UPDATE
+                SET user_id=api_tokens.user_id
+                RETURNING token
+                "#,
+                &user_id,
+                &token,
+            ).fetch_one(&state.db).await?
+        }
     };
 
     let template = templates::APIAboutTemplate {
         static_domain: state.config.static_domain.clone(),
         user_id: Some(user_id),
         api_key,
+        csrf_token: csrf.authenticity_token().map_err(|err| {
+            PastebinError::Internal(format!("Failed to build a CSRF token: {}", err))
+        })?,
     };
-    Ok(templates::HtmlTemplate(template).into_response())
+    // The page shows the person's API key, so keep it out of shared caches.
+    Ok(([(CACHE_CONTROL, "private, no-store")], templates::HtmlTemplate(template)).into_response())
+}
+
+/// Replaces the user's API token with a brand new one. The old token stops
+/// working straight away, because `identify_user` wants an exact match in the table.
+pub async fn regenerate(
+    State(state): State<Arc<runtime::AppState>>,
+    cookies: Cookies,
+    csrf: CsrfToken,
+    Form(payload): Form<forms::RegenerateTokenForm>,
+) -> Result<Response, PastebinError> {
+    if csrf.verify(&payload.csrf_token).is_err() {
+        return Err(PastebinError::Auth("CSRF token is not valid!".to_string()));
+    }
+
+    let (user_id, _) = utils::get_user_id(&state, &cookies);
+    let Some(user_id) = user_id else {
+        return Err(PastebinError::Auth("Please sign in first!".to_string()));
+    };
+
+    let token = new_token(&state, &user_id)?;
+    query!(
+        r#"
+        INSERT INTO api_tokens (user_id, token)
+        VALUES ($1, $2)
+        ON CONFLICT (user_id) DO UPDATE
+        SET token=$2, created_at=CURRENT_TIMESTAMP
+        "#,
+        &user_id,
+        &token,
+    ).execute(&state.db).await?;
+
+    // Never log the token itself, it's a bearer secret!
+    info!("API token regenerated for user: {}", user_id);
+
+    Ok(Redirect::to("/pastebin/api/v1/about").into_response())
 }
 
 #[cfg(test)]

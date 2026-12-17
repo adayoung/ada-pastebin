@@ -36,6 +36,11 @@ pub struct PasteDeleteForm {
 }
 
 #[derive(Deserialize)]
+pub struct RegenerateTokenForm {
+    pub csrf_token: String,
+}
+
+#[derive(Deserialize)]
 pub struct PasteAPIForm {
     pub content: String,
     pub title: Option<String>,

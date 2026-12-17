@@ -117,6 +117,7 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/pastebin/api/v1/{paste_id}", delete(api::delete))
         .layer(cors)
         .route("/pastebin/api/v1/about", get(api::about))
+        .route("/pastebin/api/v1/regenerate", post(api::regenerate))
         .route("/pastebin/", get(pastebin).merge(limits::paste_upload(post(newpaste))))
         .route("/pastebin/{paste_id}", get(getpaste).patch(editpaste).delete(delpaste))
         .route("/pastebin/auth/logout", post(logout))

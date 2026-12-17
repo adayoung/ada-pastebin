@@ -224,10 +224,71 @@ pub fn get_user_id(
     (None, None)
 }
 
+/// Mints a fresh API token for a user.
+///
+/// A token has the same shape as a login session (`<user_id>-ADA-<timestamp>`),
+/// encrypted with the app's cookie key, so `identify_user` can decrypt it and
+/// find out who it belongs to. Every encryption uses a random nonce, so tokens
+/// minted in the same second still differ from each other.
+pub fn mint_api_token(state: &Arc<runtime::AppState>, user_id: &str) -> Option<String> {
+    mint_api_token_with(
+        &state.cookie_key,
+        &get_cookie_name(state, "_app_session"),
+        user_id,
+        chrono::Utc::now().timestamp(),
+    )
+}
+
+fn mint_api_token_with(
+    key: &tower_cookies::Key,
+    cookie_name: &str,
+    user_id: &str,
+    now: i64,
+) -> Option<String> {
+    let jar = Cookies::default();
+    jar.private(key).add(Cookie::new(
+        cookie_name.to_string(),
+        format!("{}-ADA-{}", user_id, now),
+    ));
+    // Reading through the plain jar gives us the encrypted value.
+    jar.get(cookie_name).map(|c| c.value().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn minted_tokens_decrypt_to_the_same_user() {
+        let key = tower_cookies::Key::generate();
+        let name = "__Secure-_app_session";
+        let user_id = format!("sha256-{}", "ab".repeat(32));
+
+        let token = mint_api_token_with(&key, name, &user_id, 1_700_000_000).unwrap();
+        assert!(!token.contains("-ADA-"), "token should be encrypted");
+
+        // This is what identify_user does with a Bearer token.
+        let jar = Cookies::default();
+        jar.add(Cookie::new(name.to_string(), token));
+        let value = jar.private(&key).get(name).unwrap().value().to_string();
+        assert_eq!(value, format!("{}-ADA-1700000000", user_id));
+    }
+
+    #[test]
+    fn minted_tokens_are_unique_and_tied_to_the_key() {
+        let key = tower_cookies::Key::generate();
+        let name = "_app_session";
+
+        let a = mint_api_token_with(&key, name, "sha256-x", 1).unwrap();
+        let b = mint_api_token_with(&key, name, "sha256-x", 1).unwrap();
+        assert_ne!(a, b);
+
+        // A different key can't read it.
+        let jar = Cookies::default();
+        jar.add(Cookie::new(name.to_string(), a));
+        assert!(jar.private(&tower_cookies::Key::generate()).get(name).is_none());
+    }
 
     // compress() uses block_in_place, which needs the multi-threaded runtime
     // (the same one #[tokio::main] gives the real app).
