@@ -30,6 +30,14 @@
         {% endif %}
       </p>
 
+      {% if !api_key.is_empty() %}
+      <form action="/pastebin/api/v1/regenerate" id="regenerate-key" method="post" class="mb-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-outline-light btn-sm" type="submit">Regenerate my API key</button>
+        <small class="d-block mt-1">Think your key leaked? Make a new one and the old one stops working!</small>
+      </form>
+      {% endif %}
+
       <p>
         The POST request should be made to this URL: <code>https://ada-young.com/pastebin/api/v1/create</code>
       </p>
@@ -173,4 +181,5 @@
 {% endblock %}
 
 {% block moretail %}
+<script src="//{{ static_domain }}/static/js/api-about.js?t=20261217"></script>
 {% endblock %}

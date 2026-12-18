@@ -95,6 +95,7 @@ pub struct APIAboutTemplate {
     pub static_domain: String,
     pub user_id: Option<String>,
     pub api_key: String,
+    pub csrf_token: String,
 }
 
 #[derive(Template)]
