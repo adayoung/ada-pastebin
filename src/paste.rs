@@ -486,8 +486,11 @@ impl Paste {
     ///
     /// `tags` are matched the same way as in search (the paste must have all of
     /// them) and `title` is a case-insensitive substring; empty filters match
-    /// everything. Pagination is 10 per page like search, and the row count is
-    /// returned alongside so the template can render prev/next links.
+    /// everything (including old pastes with NULL tags). The title is compared
+    /// with strpos() rather than LIKE, so `%`, `_` and `\` in it are plain
+    /// characters and not wildcards. Pagination is 10 per page like search, and
+    /// the row count is returned alongside so the template can render prev/next
+    /// links.
     pub async fn list_for_user(
         db: &PgPool,
         user_id: &str,
@@ -504,8 +507,8 @@ impl Paste {
             FROM pastebin
             WHERE
                 user_id = $1
-                AND tags @> $2::varchar[]
-                AND ($3::varchar IS NULL OR LOWER(title) LIKE '%' || LOWER($3) || '%')
+                AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])
+                AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)
             ORDER BY date DESC
             LIMIT 10
             OFFSET $4
@@ -524,8 +527,8 @@ impl Paste {
             FROM pastebin
             WHERE
                 user_id = $1
-                AND tags @> $2::varchar[]
-                AND ($3::varchar IS NULL OR LOWER(title) LIKE '%' || LOWER($3) || '%')
+                AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])
+                AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)
             "#,
             user_id,
             tags,

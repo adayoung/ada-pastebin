@@ -500,23 +500,30 @@ async fn mypastes(
         .map(|s| s.trim().chars().take(50).collect::<String>())
         .unwrap_or_default();
 
-    // Same clamping as search: negative pages would give Postgres a bad OFFSET,
-    // huge ones would be slow. One past the last page is fine and renders empty.
+    // Negative pages would give Postgres a bad OFFSET and huge ones would be
+    // slow, so keep the page within 1..=MAX_SEARCH_PAGE.
     let page: i64 = params
         .get("page")
         .map(|s| s.parse().unwrap_or(1))
         .unwrap_or(1)
-        .clamp(1, MAX_SEARCH_PAGE + 1);
+        .clamp(1, MAX_SEARCH_PAGE);
 
-    let (pastes, total) = if page > MAX_SEARCH_PAGE {
-        (Vec::new(), 0)
-    } else {
-        paste::Paste::list_for_user(&state.db, &user_id, &tags, &title, page).await?
-    };
+    let (mut pastes, total) =
+        paste::Paste::list_for_user(&state.db, &user_id, &tags, &title, page).await?;
 
     let pages = (total / MY_PASTES_PER_PAGE) + if total % MY_PASTES_PER_PAGE > 0 { 1 } else { 0 };
     let pages = pages.max(1);
-    let page = page.min(pages);
+
+    // A page past the end (an old bookmark, or pastes were deleted since): show
+    // the last page instead of an empty one with no way back.
+    let page = if page > pages && total > 0 {
+        pastes = paste::Paste::list_for_user(&state.db, &user_id, &tags, &title, pages)
+            .await?
+            .0;
+        pages
+    } else {
+        page
+    };
 
     let template = templates::MyPastesTemplate {
         static_domain: state.config.static_domain.clone(),
