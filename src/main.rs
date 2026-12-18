@@ -128,6 +128,7 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/pastebin/auth/gdrive/start", get(gdrive::auth_start))
         .route("/pastebin/auth/gdrive/finish", get(gdrive::auth_finish))
         .route("/pastebin/about", get(about))
+        .route("/pastebin/mypastes", get(mypastes))
         .route("/pastebin/search/", get(search))
         .route("/pastebin/s3-proxy/{*object_key}", get(gets3content))
         .route("/pastebinc/{paste_id}/content", get(getdrivecontent))
@@ -479,6 +480,73 @@ async fn getdrivecontent(
 
 /// Deepest search page we'll serve (10 pastes per page).
 const MAX_SEARCH_PAGE: i64 = 1000;
+
+async fn mypastes(
+    State(state): State<Arc<runtime::AppState>>,
+    cookies: Cookies,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, errors::PastebinError> {
+    // Logged in users only: everyone else is sent off to sign in.
+    let (user_id, _) = utils::get_user_id(&state, &cookies);
+    let Some(user_id) = user_id else {
+        return Ok(Redirect::to("/pastebin/auth/discord/start").into_response());
+    };
+
+    let tags = paste::fix_tags(&params.get("tags").cloned());
+    let title = params
+        .get("title")
+        .map(|s| s.trim().chars().take(50).collect::<String>())
+        .unwrap_or_default();
+
+    // Negative pages would give Postgres a bad OFFSET and huge ones would be
+    // slow, so keep the page within 1..=MAX_SEARCH_PAGE.
+    let page: i64 = params
+        .get("page")
+        .map(|s| s.parse().unwrap_or(1))
+        .unwrap_or(1)
+        .clamp(1, MAX_SEARCH_PAGE);
+
+    let (mut pastes, total) =
+        paste::Paste::list_for_user(&state.db, &user_id, &tags, &title, page).await?;
+
+    let per_page = paste::MY_PASTES_PER_PAGE;
+    let pages = (total / per_page) + if total % per_page > 0 { 1 } else { 0 };
+    let pages = pages.max(1);
+
+    // A page past the end (an old bookmark, or pastes were deleted since): show
+    // the last page instead of an empty one with no way back.
+    let page = if page > pages && total > 0 {
+        pastes = paste::Paste::list_for_user(&state.db, &user_id, &tags, &title, pages)
+            .await?
+            .0;
+        pages
+    } else {
+        page
+    };
+
+    let template = templates::MyPastesTemplate {
+        static_domain: state.config.static_domain.clone(),
+        user_id: Some(user_id),
+        pastes,
+        page,
+        pages,
+        total,
+        tags: params.get("tags").cloned().unwrap_or_default(),
+        active_tags: tags,
+        title,
+    };
+
+    // A user's own list of pastes shouldn't end up in search engines either, and
+    // it's personal, so no shared cache (Cloudflare, say) should keep a copy.
+    Ok((
+        [
+            (X_ROBOTS_TAG, "noindex"),
+            (CACHE_CONTROL, "private, no-store"),
+        ],
+        templates::HtmlTemplate(template),
+    )
+        .into_response())
+}
 
 async fn search(
     State(state): State<Arc<runtime::AppState>>,
