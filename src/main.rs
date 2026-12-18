@@ -486,10 +486,13 @@ async fn mypastes(
     cookies: Cookies,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, errors::PastebinError> {
-    // Logged in users only: everyone else is sent off to sign in.
+    // Logged in users only: everyone else is sent off to sign in, and brought
+    // back here afterwards.
     let (user_id, _) = utils::get_user_id(&state, &cookies);
     let Some(user_id) = user_id else {
-        return Ok(Redirect::to("/pastebin/auth/discord/start").into_response());
+        return Ok(
+            Redirect::to("/pastebin/auth/discord/start?next=/pastebin/mypastes").into_response(),
+        );
     };
 
     let tags = paste::fix_tags(&params.get("tags").cloned());

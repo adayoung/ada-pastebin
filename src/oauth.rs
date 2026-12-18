@@ -136,6 +136,82 @@ pub async fn finish(
     }
 }
 
+/// Longest `next` we'll remember: plenty for a page and its query string.
+const MAX_NEXT_LEN: usize = 200;
+
+/// Checks that `next` is a place on this site that we're happy to send someone
+/// back to after they sign in, and returns it if so.
+///
+/// It has to start with `/pastebin/`, which keeps it on our own origin: no
+/// scheme, no `//host`, no backslash tricks. The auth routes themselves are out
+/// too, so signing in can't bounce someone straight back into signing in.
+/// Anything with control characters, spaces, non-ASCII, a `:` or a `..` is
+/// turned down rather than cleaned up.
+pub fn safe_next_path(next: &str) -> Option<String> {
+    let ok = next.len() <= MAX_NEXT_LEN
+        && next.starts_with("/pastebin/")
+        && !next.starts_with("/pastebin/auth/")
+        && next.chars().all(|c| c.is_ascii_graphic())
+        && !next.contains(['\\', ':'])
+        && !next.contains("..");
+
+    ok.then(|| next.to_string())
+}
+
+/// Remembers where to send the visitor once they've signed in, in a short-lived
+/// cookie next to the PKCE and CSRF ones. Without a usable `next` it clears any
+/// leftover from an earlier sign in attempt that was never finished.
+pub fn store_next(
+    state: &Arc<runtime::AppState>,
+    cookies: &Cookies,
+    name: &str,
+    next: Option<&str>,
+    cookie_path: &str,
+) {
+    let cookies = cookies.private(&state.cookie_key);
+    let cookie_name = format!("{}-next", name);
+
+    match next.and_then(safe_next_path) {
+        Some(next) => cookies.add(build_cookie(
+            state,
+            cookie_name,
+            next,
+            cookie_path.to_string(),
+        )),
+        None => cookies.remove(build_cookie(
+            state,
+            cookie_name,
+            "".to_string(),
+            cookie_path.to_string(),
+        )),
+    }
+}
+
+/// Picks up (and clears) the place stored by `store_next`. The cookie is
+/// encrypted, but the path is checked again anyway.
+pub fn take_next(
+    state: &Arc<runtime::AppState>,
+    cookies: &Cookies,
+    name: &str,
+    cookie_path: &str,
+) -> Option<String> {
+    let cookies = cookies.private(&state.cookie_key);
+    let cookie_name = format!("{}-next", name);
+
+    let next = cookies
+        .get(utils::get_cookie_name(state, cookie_name.as_str()).as_str())
+        .and_then(|cookie| safe_next_path(cookie.value()));
+
+    cookies.remove(build_cookie(
+        state,
+        cookie_name,
+        "".to_string(),
+        cookie_path.to_string(),
+    ));
+
+    next
+}
+
 fn clear_cookies(
     state: &Arc<runtime::AppState>,
     name: &str,
@@ -155,4 +231,59 @@ fn clear_cookies(
         "".to_string(),
         cookie_path.to_string(),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_accepts_pages_on_this_site() {
+        for next in [
+            "/pastebin/",
+            "/pastebin/mypastes",
+            "/pastebin/mypastes?page=2&tags=rust&title=hello%20world",
+            "/pastebin/AbC123",
+            "/pastebin/api",
+        ] {
+            assert_eq!(safe_next_path(next), Some(next.to_string()), "{next}");
+        }
+    }
+
+    #[test]
+    fn next_turns_down_anywhere_else() {
+        let too_long = format!("/pastebin/{}", "a".repeat(MAX_NEXT_LEN));
+
+        for next in [
+            "",
+            "mypastes",
+            "/",
+            "/elsewhere",
+            "/pastebin",
+            "/pastebinx",
+            "//evil.example/pastebin/",
+            "https://evil.example/pastebin/",
+            "/pastebin/https://evil.example",
+            "/pastebin/..%2f",
+            "/pastebin/../admin",
+            "/pastebin/a\\b",
+            "/pastebin/a b",
+            "/pastebin/a\r\nSet-Cookie: x=y",
+            "/pastebin/caf\u{e9}",
+            too_long.as_str(),
+        ] {
+            assert_eq!(safe_next_path(next), None, "{next:?}");
+        }
+    }
+
+    #[test]
+    fn next_keeps_sign_in_from_looping() {
+        for next in [
+            "/pastebin/auth/discord/start",
+            "/pastebin/auth/discord/finish",
+            "/pastebin/auth/logout",
+        ] {
+            assert_eq!(safe_next_path(next), None, "{next}");
+        }
+    }
 }
