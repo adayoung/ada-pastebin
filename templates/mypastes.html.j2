@@ -64,7 +64,7 @@
           <td>
             {% for tag in paste.get_tags() %}
             <a class="text-decoration-none" href="/pastebin/mypastes?tags={{ tag|urlencode_strict }}&amp;title={{ title|urlencode_strict }}">
-              <span class="badge bg-secondary me-1">{{ tag }}</span>
+              <span class="badge bg-{% if active_tags.contains(tag) %}primary{% else %}secondary{% endif %} me-1">{{ tag }}</span>
             </a>
             {% endfor %}
           </td>

@@ -531,6 +531,7 @@ async fn mypastes(
         pages,
         total,
         tags: params.get("tags").cloned().unwrap_or_default(),
+        active_tags: tags,
         title,
     };
 

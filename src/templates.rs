@@ -81,7 +81,11 @@ pub struct MyPastesTemplate {
     pub page: i64,
     pub pages: i64,
     pub total: i64,
+    /// What was typed in the tag box, as is.
     pub tags: String,
+    /// The same tags once cleaned up (see fix_tags). Pastes show these in the
+    /// primary colour, like the tags that were searched for on the search page.
+    pub active_tags: Vec<String>,
     pub title: String,
 }
 
@@ -132,6 +136,7 @@ mod tests {
             pages,
             total,
             tags: tags.to_string(),
+            active_tags: crate::paste::fix_tags(&Some(tags.to_string())),
             title: title.to_string(),
         }
         .render()
@@ -164,6 +169,37 @@ mod tests {
         // The raw title must never be glued into a URL.
         assert!(!html.contains("title=a&"));
         assert!(!html.contains("title=a "));
+    }
+
+    #[test]
+    fn my_pastes_tags_being_searched_for_are_highlighted() {
+        let html = render(
+            vec![paste("abc123", Some("Hello"), &["kitty", "fox"])],
+            1,
+            1,
+            1,
+            "Kitty!",
+            "",
+        );
+
+        // Same as the search page: searched tags are primary, the rest secondary.
+        assert!(html.contains("<span class=\"badge bg-primary me-1\">kitty</span>"));
+        assert!(html.contains("<span class=\"badge bg-secondary me-1\">fox</span>"));
+    }
+
+    #[test]
+    fn my_pastes_tags_are_all_secondary_without_a_tag_search() {
+        let html = render(
+            vec![paste("abc123", Some("Hello"), &["kitty", "fox"])],
+            1,
+            1,
+            1,
+            "",
+            "hello",
+        );
+
+        assert!(!html.contains("bg-primary me-1"));
+        assert!(html.contains("<span class=\"badge bg-secondary me-1\">kitty</span>"));
     }
 
     #[test]
