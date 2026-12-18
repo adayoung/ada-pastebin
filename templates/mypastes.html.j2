@@ -1,0 +1,107 @@
+{% extends "pastebin.html.j2" %}
+
+{% block meta %}
+<meta name="robots" content="noindex" />
+{% endblock %}
+
+{% block title %}My Pastes{% endblock %}
+
+{% block captcha %}{% endblock %}
+
+{% block moretail %}
+<script src="//{{ static_domain }}/static/js/mypastes.js?t=20261218"></script>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col">
+    <h1 class="mb-3">My Pastes</h1>
+
+    <form action="/pastebin/mypastes" class="row g-2 mb-3" method="get" role="search">
+      <div class="col-12 col-md-4">
+        <label class="visually-hidden" for="titlebox">Search Titles</label>
+        <input class="form-control" id="titlebox" name="title" type="search" placeholder="Search Titles"
+          maxlength="50" value="{{ title }}" aria-label="Search Titles">
+      </div>
+      <div class="col-8 col-md-4">
+        <label class="visually-hidden" for="tagbox">Search Tags</label>
+        <input class="form-control tagbox" id="tagbox" name="tags" type="search" placeholder="Search Tags"
+          maxlength="250" value="{{ tags }}" aria-label="Search Tags">
+      </div>
+      <div class="col-4 col-md-auto">
+        <button class="btn btn-primary w-100" type="submit">Search</button>
+      </div>
+      {% if !title.is_empty() || !tags.is_empty() %}
+      <div class="col-auto">
+        <a class="btn btn-outline-secondary" href="/pastebin/mypastes">Clear</a>
+      </div>
+      {% endif %}
+    </form>
+
+    {% if pastes.is_empty() %}
+    <p class="text-light">
+      {% if total == 0 && (!title.is_empty() || !tags.is_empty()) %}
+      No pastes matched your search!
+      {% else %}
+      You haven't made any pastes yet!
+      {% endif %}
+    </p>
+    {% else %}
+    <table class="table table-dark mt-3">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Posted</th>
+          <th>Tags</th>
+          <th class="text-end">Views</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for paste in pastes %}
+        <tr>
+          <td><a class="text-decoration-none" href="/pastebin/{{ paste.paste_id }}">{{ paste.get_title() }}</a></td>
+          <td><time datetime="{{ paste.get_date_iso() }}">{{ paste.get_date() }} UTC</time></td>
+          <td>
+            {% for tag in paste.get_tags() %}
+            <a class="text-decoration-none" href="/pastebin/mypastes?tags={{ tag|urlencode_strict }}&amp;title={{ title|urlencode_strict }}">
+              <span class="badge bg-{% if active_tags.contains(tag) %}primary{% else %}secondary{% endif %} me-1">{{ tag }}</span>
+            </a>
+            {% endfor %}
+          </td>
+          <td class="text-end">{{ paste.views }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <nav aria-label="Paste pages">
+      <ul class="pagination justify-content-center">
+        {% if page > 1 %}
+        <li class="page-item">
+          <a class="page-link" href="/pastebin/mypastes?page={{ page - 1 }}&amp;tags={{ tags|urlencode_strict }}&amp;title={{ title|urlencode_strict }}">Previous</a>
+        </li>
+        {% else %}
+        <li class="page-item disabled">
+          <span class="page-link">Previous</span>
+        </li>
+        {% endif %}
+
+        <li class="page-item disabled">
+          <span class="page-link">Page {{ page }} of {{ pages }} ({{ total }} paste{% if total != 1 %}s{% endif %})</span>
+        </li>
+
+        {% if page < pages %}
+        <li class="page-item">
+          <a class="page-link" href="/pastebin/mypastes?page={{ page + 1 }}&amp;tags={{ tags|urlencode_strict }}&amp;title={{ title|urlencode_strict }}">Next</a>
+        </li>
+        {% else %}
+        <li class="page-item disabled">
+          <span class="page-link">Next</span>
+        </li>
+        {% endif %}
+      </ul>
+    </nav>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

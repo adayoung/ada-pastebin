@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPool;
 use sqlx::types::chrono::DateTime;
 use sqlx::Error::RowNotFound;
-use sqlx::{query, query_as, FromRow};
+use sqlx::{query, query_as, query_scalar, FromRow};
 use std::sync::OnceLock;
 use tokio::time::{sleep, Duration};
 use tracing::error;
@@ -56,6 +56,10 @@ fn generate_paste_id() -> String {
 
 /// The most tags a paste can have (see clean_title_tags).
 const MAX_TAGS: usize = 15;
+
+/// Pastes per page on the "my pastes" page. The query pages with it and the
+/// handler counts pages with it, so they can't drift apart.
+pub const MY_PASTES_PER_PAGE: i64 = 10;
 
 pub fn fix_tags(tags: &Option<String>) -> Vec<String> {
     // Tags are no more than 15 alphanumeric characters each
@@ -147,6 +151,32 @@ pub struct SearchPaste {
     pub format: PasteFormat,
     pub date: DateTime<Utc>,
     pub views: i64,
+}
+
+impl SearchPaste {
+    /// The date as "YYYY-MM-DD HH:MM", for templates that can't format a
+    /// DateTime themselves.
+    pub fn get_date(&self) -> String {
+        self.date.format("%Y-%m-%d %H:%M").to_string()
+    }
+
+    /// The date as RFC 3339 in UTC ("2026-12-18T14:05:09Z"), for the
+    /// `datetime` attribute of a `<time>` element.
+    pub fn get_date_iso(&self) -> String {
+        self.date
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    }
+
+    pub fn get_title(&self) -> String {
+        match self.title.as_deref() {
+            Some("") | None => self.paste_id.clone(),
+            Some(title) => title.to_string(),
+        }
+    }
+
+    pub fn get_tags(&self) -> Vec<String> {
+        self.tags.clone().unwrap_or_default()
+    }
 }
 
 impl Paste {
@@ -461,6 +491,65 @@ impl Paste {
         .await?;
 
         Ok(pastes)
+    }
+
+    /// The user's own pastes, newest first, for the "my pastes" page.
+    ///
+    /// `tags` are matched the same way as in search (the paste must have all of
+    /// them) and `title` is a case-insensitive substring; empty filters match
+    /// everything (including old pastes with NULL tags). The title is compared
+    /// with strpos() rather than LIKE, so `%`, `_` and `\` in it are plain
+    /// characters and not wildcards. There are MY_PASTES_PER_PAGE pastes per
+    /// page, and the row count is returned alongside so the template can render
+    /// prev/next links.
+    pub async fn list_for_user(
+        db: &PgPool,
+        user_id: &str,
+        tags: &Vec<String>,
+        title: &str,
+        page: i64,
+    ) -> Result<(Vec<SearchPaste>, i64), PastebinError> {
+        let offset = (page - 1) * MY_PASTES_PER_PAGE;
+
+        let pastes = query_as!(
+            SearchPaste,
+            r#"
+            SELECT paste_id, title, tags, format, date, views
+            FROM pastebin
+            WHERE
+                user_id = $1
+                AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])
+                AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)
+            ORDER BY date DESC
+            LIMIT $4
+            OFFSET $5
+            "#,
+            user_id,
+            tags,
+            (!title.is_empty()).then(|| title.to_string()),
+            MY_PASTES_PER_PAGE,
+            offset,
+        )
+        .fetch_all(db)
+        .await?;
+
+        let count = query_scalar!(
+            r#"
+            SELECT COUNT(*) AS "count!"
+            FROM pastebin
+            WHERE
+                user_id = $1
+                AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])
+                AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)
+            "#,
+            user_id,
+            tags,
+            (!title.is_empty()).then(|| title.to_string()),
+        )
+        .fetch_one(db)
+        .await?;
+
+        Ok((pastes, count))
     }
 
     pub fn get_content_url(&self, s3_bucket_url: &str) -> String {
