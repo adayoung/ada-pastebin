@@ -57,6 +57,10 @@ fn generate_paste_id() -> String {
 /// The most tags a paste can have (see clean_title_tags).
 const MAX_TAGS: usize = 15;
 
+/// Pastes per page on the "my pastes" page. The query pages with it and the
+/// handler counts pages with it, so they can't drift apart.
+pub const MY_PASTES_PER_PAGE: i64 = 10;
+
 pub fn fix_tags(tags: &Option<String>) -> Vec<String> {
     // Tags are no more than 15 alphanumeric characters each
     let tags: Vec<String> = tags
@@ -154,6 +158,13 @@ impl SearchPaste {
     /// DateTime themselves.
     pub fn get_date(&self) -> String {
         self.date.format("%Y-%m-%d %H:%M").to_string()
+    }
+
+    /// The date as RFC 3339 in UTC ("2026-12-18T14:05:09Z"), for the
+    /// `datetime` attribute of a `<time>` element.
+    pub fn get_date_iso(&self) -> String {
+        self.date
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
     }
 
     pub fn get_title(&self) -> String {
@@ -488,9 +499,9 @@ impl Paste {
     /// them) and `title` is a case-insensitive substring; empty filters match
     /// everything (including old pastes with NULL tags). The title is compared
     /// with strpos() rather than LIKE, so `%`, `_` and `\` in it are plain
-    /// characters and not wildcards. Pagination is 10 per page like search, and
-    /// the row count is returned alongside so the template can render prev/next
-    /// links.
+    /// characters and not wildcards. There are MY_PASTES_PER_PAGE pastes per
+    /// page, and the row count is returned alongside so the template can render
+    /// prev/next links.
     pub async fn list_for_user(
         db: &PgPool,
         user_id: &str,
@@ -498,7 +509,7 @@ impl Paste {
         title: &str,
         page: i64,
     ) -> Result<(Vec<SearchPaste>, i64), PastebinError> {
-        let offset = (page - 1) * 10;
+        let offset = (page - 1) * MY_PASTES_PER_PAGE;
 
         let pastes = query_as!(
             SearchPaste,
@@ -510,12 +521,13 @@ impl Paste {
                 AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])
                 AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)
             ORDER BY date DESC
-            LIMIT 10
-            OFFSET $4
+            LIMIT $4
+            OFFSET $5
             "#,
             user_id,
             tags,
             (!title.is_empty()).then(|| title.to_string()),
+            MY_PASTES_PER_PAGE,
             offset,
         )
         .fetch_all(db)

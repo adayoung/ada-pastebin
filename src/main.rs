@@ -480,18 +480,15 @@ async fn getdrivecontent(
 /// Deepest search page we'll serve (10 pastes per page).
 const MAX_SEARCH_PAGE: i64 = 1000;
 
-/// Pasted per page on the "my pastes" page.
-const MY_PASTES_PER_PAGE: i64 = 10;
-
 async fn mypastes(
     State(state): State<Arc<runtime::AppState>>,
     cookies: Cookies,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, errors::PastebinError> {
-    // Logged in users only.
+    // Logged in users only: everyone else is sent off to sign in.
     let (user_id, _) = utils::get_user_id(&state, &cookies);
     let Some(user_id) = user_id else {
-        return Err(errors::PastebinError::Auth("You must be signed in!".to_string()));
+        return Ok(Redirect::to("/pastebin/auth/discord/start").into_response());
     };
 
     let tags = paste::fix_tags(&params.get("tags").cloned());
@@ -511,7 +508,8 @@ async fn mypastes(
     let (mut pastes, total) =
         paste::Paste::list_for_user(&state.db, &user_id, &tags, &title, page).await?;
 
-    let pages = (total / MY_PASTES_PER_PAGE) + if total % MY_PASTES_PER_PAGE > 0 { 1 } else { 0 };
+    let per_page = paste::MY_PASTES_PER_PAGE;
+    let pages = (total / per_page) + if total % per_page > 0 { 1 } else { 0 };
     let pages = pages.max(1);
 
     // A page past the end (an old bookmark, or pastes were deleted since): show
@@ -536,9 +534,13 @@ async fn mypastes(
         title,
     };
 
-    // A user's own list of pastes shouldn't end up in search engines either.
+    // A user's own list of pastes shouldn't end up in search engines either, and
+    // it's personal, so no shared cache (Cloudflare, say) should keep a copy.
     Ok((
-        [(X_ROBOTS_TAG, "noindex")],
+        [
+            (X_ROBOTS_TAG, "noindex"),
+            (CACHE_CONTROL, "private, no-store"),
+        ],
         templates::HtmlTemplate(template),
     )
         .into_response())

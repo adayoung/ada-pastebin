@@ -9,6 +9,7 @@
 {% block captcha %}{% endblock %}
 
 {% block moretail %}
+<script src="//{{ static_domain }}/static/js/mypastes.js?t=20261218"></script>
 {% endblock %}
 
 {% block content %}
@@ -59,7 +60,7 @@
         {% for paste in pastes %}
         <tr>
           <td><a class="text-decoration-none" href="/pastebin/{{ paste.paste_id }}">{{ paste.get_title() }}</a></td>
-          <td>{{ paste.get_date() }}</td>
+          <td><time datetime="{{ paste.get_date_iso() }}">{{ paste.get_date() }} UTC</time></td>
           <td>
             {% for tag in paste.get_tags() %}
             <a class="text-decoration-none" href="/pastebin/mypastes?tags={{ tag|urlencode_strict }}&amp;title={{ title|urlencode_strict }}">
