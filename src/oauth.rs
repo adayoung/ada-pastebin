@@ -2,6 +2,7 @@ use crate::config;
 use crate::errors::PastebinError;
 use crate::runtime;
 use crate::utils;
+use axum::http::{header::REFERER, HeaderMap, Uri};
 use axum::response::{IntoResponse, Redirect};
 use oauth2::{
     basic::{BasicClient, BasicTokenType},
@@ -158,6 +159,32 @@ pub fn safe_next_path(next: &str) -> Option<String> {
     ok.then(|| next.to_string())
 }
 
+/// Works out where a visitor was when they clicked a sign in link, from the
+/// `Referer` header: the path and query of the page they came from.
+///
+/// Browsers send the full address of a same-site page with our
+/// `Referrer-Policy` (strict-origin-when-cross-origin), so every page's
+/// "Sign In" link works without each page having to say where it is.
+///
+/// Only the path and query are used, never the host. The result is always a
+/// path on this site (and has to pass `safe_next_path`), so a link from
+/// somewhere else can't send anyone off site, and a missing or stripped
+/// header just means the visitor lands on the home page like before.
+pub fn next_from_referer(headers: &HeaderMap) -> Option<String> {
+    let referer = headers.get(REFERER)?.to_str().ok()?;
+    let uri: Uri = referer.parse().ok()?;
+    safe_next_path(uri.path_and_query()?.as_str())
+}
+
+/// Where to send someone after they sign in: an explicit `next` when the link
+/// gives one (the My Pastes redirect does, since a redirect hides the page the
+/// visitor really came from), otherwise the page they clicked from.
+pub fn next_for_sign_in(explicit: Option<&str>, headers: &HeaderMap) -> Option<String> {
+    explicit
+        .and_then(safe_next_path)
+        .or_else(|| next_from_referer(headers))
+}
+
 /// Remembers where to send the visitor once they've signed in, in a short-lived
 /// cookie next to the PKCE and CSRF ones. Without a usable `next` it clears any
 /// leftover from an earlier sign in attempt that was never finished.
@@ -236,6 +263,7 @@ fn clear_cookies(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderValue;
 
     #[test]
     fn next_accepts_pages_on_this_site() {
@@ -274,6 +302,75 @@ mod tests {
         ] {
             assert_eq!(safe_next_path(next), None, "{next:?}");
         }
+    }
+
+    fn referer(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(REFERER, HeaderValue::from_str(value).unwrap());
+        headers
+    }
+
+    #[test]
+    fn referer_gives_back_the_page_the_visitor_was_on() {
+        for (referer_value, expected) in [
+            ("https://paste.example/pastebin/", "/pastebin/"),
+            ("https://paste.example/pastebin/about", "/pastebin/about"),
+            ("https://paste.example/pastebin/AbC123", "/pastebin/AbC123"),
+            ("https://paste.example/pastebin/api/v1/about", "/pastebin/api/v1/about"),
+            (
+                "https://paste.example/pastebin/search/?tags=rust%20web",
+                "/pastebin/search/?tags=rust%20web",
+            ),
+            ("http://localhost:2024/pastebin/mypastes?page=2", "/pastebin/mypastes?page=2"),
+        ] {
+            assert_eq!(
+                next_from_referer(&referer(referer_value)),
+                Some(expected.to_string()),
+                "{referer_value}"
+            );
+        }
+    }
+
+    #[test]
+    fn referer_is_ignored_when_it_isnt_a_usable_page() {
+        assert_eq!(next_from_referer(&HeaderMap::new()), None, "no header");
+
+        for referer_value in [
+            // Only the origin (what cross-site visitors send), or nothing useful.
+            "https://other.example/",
+            "https://other.example",
+            "https://paste.example/pastebin",
+            "https://paste.example/elsewhere",
+            // Sign in pages, so it can't loop.
+            "https://paste.example/pastebin/auth/discord/start",
+            // Tricks to get off the site.
+            "https://paste.example//evil.example/pastebin/",
+            "https://paste.example/pastebin/..%2f",
+            // Not addresses at all.
+            "not a url",
+            "",
+        ] {
+            assert_eq!(next_from_referer(&referer(referer_value)), None, "{referer_value:?}");
+        }
+    }
+
+    #[test]
+    fn sign_in_prefers_next_over_the_referer() {
+        let headers = referer("https://paste.example/pastebin/about");
+
+        assert_eq!(
+            next_for_sign_in(Some("/pastebin/mypastes"), &headers),
+            Some("/pastebin/mypastes".to_string())
+        );
+        // No next: the page they clicked from.
+        assert_eq!(next_for_sign_in(None, &headers), Some("/pastebin/about".to_string()));
+        // A next that isn't allowed doesn't block the fallback, and never gets used.
+        assert_eq!(
+            next_for_sign_in(Some("https://evil.example/"), &headers),
+            Some("/pastebin/about".to_string())
+        );
+        // Nothing usable anywhere: the home page, which is the default.
+        assert_eq!(next_for_sign_in(Some("//evil.example"), &HeaderMap::new()), None);
     }
 
     #[test]
