@@ -5,7 +5,7 @@ use crate::errors::PastebinError;
 use axum::{
     extract::{Query, State},
     http::header::LOCATION,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use chrono::Utc;
@@ -42,16 +42,12 @@ const FINISH_PATH: &str = "/pastebin/auth/discord/finish";
 pub async fn start(
     State(state): State<Arc<runtime::AppState>>,
     cookies: Cookies,
+    headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     // Remember where they came from, so we can send them back after signing in.
-    oauth::store_next(
-        &state,
-        &cookies,
-        "discord",
-        params.get("next").map(String::as_str),
-        FINISH_PATH,
-    );
+    let next = oauth::next_for_sign_in(params.get("next").map(String::as_str), &headers);
+    oauth::store_next(&state, &cookies, "discord", next.as_deref(), FINISH_PATH);
 
     let client = get_oauth_client();
     oauth::init(
