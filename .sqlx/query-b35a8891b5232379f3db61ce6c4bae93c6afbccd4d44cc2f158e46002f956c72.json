@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl\n            FROM pastebin\n            WHERE\n                user_id = $1\n                AND NOT encrypted\n                AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])\n                AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)\n            ORDER BY date DESC\n            LIMIT $4\n            OFFSET $5\n            ",
+  "query": "\n            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl IS NOT NULL AS \"on_drive!\"\n            FROM pastebin\n            WHERE\n                user_id = $1\n                AND NOT encrypted\n                AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])\n                AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)\n            ORDER BY date DESC\n            LIMIT $4\n            OFFSET $5\n            ",
   "describe": {
     "columns": [
       {
@@ -82,14 +82,9 @@
       },
       {
         "ordinal": 7,
-        "name": "gdrivedl",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "pastebin",
-            "name": "gdrivedl"
-          }
-        }
+        "name": "on_drive!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -109,8 +104,8 @@
       false,
       false,
       false,
-      true
+      null
     ]
   },
-  "hash": "3cc66557c1dd77ee5a6cd387844e7ea7b687049597fac76301591baff9db486d"
+  "hash": "b35a8891b5232379f3db61ce6c4bae93c6afbccd4d44cc2f158e46002f956c72"
 }

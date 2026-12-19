@@ -152,12 +152,13 @@ pub struct SearchPaste {
     pub format: PasteFormat,
     pub date: DateTime<Utc>,
     pub views: i64,
-    // Where the content lives, for the download button on My Pastes. These
-    // stay out of the JSON that search sends.
+    // For the download button on My Pastes. These stay out of the JSON that
+    // search sends. Only whether the content is on Google Drive is fetched, never
+    // the Drive link itself, which can give away whose Drive it is.
     #[serde(skip)]
     pub s3_key: String,
     #[serde(skip)]
-    pub gdrivedl: Option<String>,
+    pub on_drive: bool,
 }
 
 impl SearchPaste {
@@ -201,9 +202,7 @@ impl SearchPaste {
     /// paste's own page. Pastes kept on Google Drive have no such button there,
     /// so None.
     pub fn get_download_url(&self, s3_bucket_url: &str) -> Option<String> {
-        self.gdrivedl
-            .is_none()
-            .then(|| format!("{}{}", s3_bucket_url, self.s3_key))
+        (!self.on_drive).then(|| format!("{}{}", s3_bucket_url, self.s3_key))
     }
 }
 
@@ -503,15 +502,15 @@ impl Paste {
     ) -> Result<Vec<SearchPaste>, PastebinError> {
         let pastes = query_as!(
             SearchPaste,
-            "
-            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl
+            r#"
+            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl IS NOT NULL AS "on_drive!"
             FROM pastebin
             WHERE
                 tags @> $1::varchar[]
             ORDER BY date DESC
             LIMIT 10
             OFFSET $2
-            ",
+            "#,
             tags,
             (page - 1) * 10
         )
@@ -545,7 +544,7 @@ impl Paste {
         let pastes = query_as!(
             SearchPaste,
             r#"
-            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl
+            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl IS NOT NULL AS "on_drive!"
             FROM pastebin
             WHERE
                 user_id = $1
@@ -601,7 +600,7 @@ impl Paste {
         let pastes = query_as!(
             SearchPaste,
             r#"
-            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl
+            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl IS NOT NULL AS "on_drive!"
             FROM pastebin
             WHERE
                 paste_id = ANY($1::varchar[])

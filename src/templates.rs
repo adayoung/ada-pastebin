@@ -125,7 +125,7 @@ mod tests {
             date: Utc.with_ymd_and_hms(2026, 12, 18, 14, 5, 9).unwrap(),
             views: 42,
             s3_key: format!("key-{paste_id}"),
-            gdrivedl: None,
+            on_drive: false,
         }
     }
 
@@ -468,7 +468,7 @@ mod tests {
     #[test]
     fn my_pastes_drive_hosted_pastes_have_no_download_button() {
         let mut drive = paste("abc123", Some("Hello"), &[]);
-        drive.gdrivedl = Some("https://drive.example.test/file".to_string());
+        drive.on_drive = true;
         let html = render(vec![drive], 1, 1, 1, "", "");
 
         assert!(!html.contains("Download Hello"));
@@ -513,5 +513,20 @@ mod tests {
         assert!(html.contains("Found in this browser"));
         assert!(!html.contains("js-edit"));
         assert!(!html.contains("js-delete"));
+    }
+
+    #[test]
+    fn search_json_only_has_the_public_fields() {
+        // SearchPaste is what tag search sends to the browser as JSON. Anything
+        // else it carries (where the content is kept, whether it's on Drive) must
+        // stay out of that, and a new field has to be added here on purpose.
+        let mut drive = paste("abc123", Some("Hello"), &["kitty"]);
+        drive.on_drive = true;
+
+        let json = serde_json::to_value(&drive).unwrap();
+        let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort();
+
+        assert_eq!(keys, ["date", "format", "paste_id", "tags", "title", "views"]);
     }
 }
