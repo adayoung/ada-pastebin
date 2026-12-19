@@ -133,6 +133,14 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/pastebin/about", get(about))
         .route("/pastebin/yourdata", get(yourdata))
         .route("/pastebin/search/", get(search))
+        // Keeps signed in browsers signed in by renewing the login cookie on every
+        // request that has it. A layer only wraps the routes above it, and the two
+        // content routes below are cached as `public`, so they stay out of it:
+        // a Set-Cookie must never end up in a shared cache.
+        .layer(middleware::from_fn_with_state(
+            shared_state.clone(),
+            utils::refresh_auth_cookie,
+        ))
         .route("/pastebin/s3-proxy/{*object_key}", get(gets3content))
         .route("/pastebinc/{paste_id}/content", get(getdrivecontent))
         .layer(CookieManagerLayer::new())
