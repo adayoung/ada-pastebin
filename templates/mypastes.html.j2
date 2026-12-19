@@ -15,7 +15,12 @@
 {% block content %}
 <div class="row">
   <div class="col">
-    <h1 class="mb-3">My Pastes</h1>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <h1 class="mb-0">My Pastes</h1>
+      {% if user_id.is_some() %}
+      <a class="btn btn-outline-secondary" href="/pastebin/yourdata"><span aria-hidden="true">💖</span> Your data</a>
+      {% endif %}
+    </div>
 
     {% if user_id.is_none() %}
     <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
