@@ -609,10 +609,14 @@ async fn search(
 async fn logout(
     State(state): State<Arc<runtime::AppState>>,
     cookies: Cookies,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
     let cookies = cookies.private(&state.cookie_key);
     cookies.remove(utils::build_auth_cookie(&state, "".to_string()));
-    (StatusCode::SEE_OTHER, [(LOCATION, "/pastebin/")], "").into_response()
+
+    // Back to the page they signed out from, or the home page.
+    let next = oauth::next_after_sign_out(&headers).unwrap_or_else(|| "/pastebin/".to_string());
+    (StatusCode::SEE_OTHER, [(LOCATION, next)], "").into_response()
 }
 
 async fn robots() -> impl IntoResponse {

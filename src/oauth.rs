@@ -176,6 +176,19 @@ pub fn next_from_referer(headers: &HeaderMap) -> Option<String> {
     safe_next_path(uri.path_and_query()?.as_str())
 }
 
+/// Where to send someone after they sign out: the page they were on, worked out
+/// the same way as for signing in.
+///
+/// My Pastes is left out. Signed out visitors are sent straight to sign in
+/// from there, so going back would only bounce them to Discord right after
+/// they chose to leave. They land on the home page instead.
+pub fn next_after_sign_out(headers: &HeaderMap) -> Option<String> {
+    next_from_referer(headers).filter(|next| {
+        let path = next.split('?').next().unwrap_or(next);
+        path != "/pastebin/mypastes"
+    })
+}
+
 /// Where to send someone after they sign in: an explicit `next` when the link
 /// gives one (the My Pastes redirect does, since a redirect hides the page the
 /// visitor really came from), otherwise the page they clicked from.
@@ -352,6 +365,39 @@ mod tests {
         ] {
             assert_eq!(next_from_referer(&referer(referer_value)), None, "{referer_value:?}");
         }
+    }
+
+    #[test]
+    fn sign_out_goes_back_to_the_page_they_were_on() {
+        for (referer_value, expected) in [
+            ("https://paste.example/pastebin/AbC123", "/pastebin/AbC123"),
+            ("https://paste.example/pastebin/about", "/pastebin/about"),
+            ("https://paste.example/pastebin/search/?tags=rust", "/pastebin/search/?tags=rust"),
+            // Only the My Pastes page itself is special, not pages that look like it.
+            ("https://paste.example/pastebin/mypastes2", "/pastebin/mypastes2"),
+        ] {
+            assert_eq!(
+                next_after_sign_out(&referer(referer_value)),
+                Some(expected.to_string()),
+                "{referer_value}"
+            );
+        }
+    }
+
+    #[test]
+    fn sign_out_skips_pages_that_would_send_them_straight_back_to_sign_in() {
+        for referer_value in [
+            "https://paste.example/pastebin/mypastes",
+            "https://paste.example/pastebin/mypastes?page=2",
+            "https://paste.example/pastebin/mypastes?title=a%20b&page=3",
+            // And the same things next_from_referer already turns down.
+            "https://paste.example/pastebin/auth/discord/start",
+            "https://paste.example//evil.example/pastebin/",
+        ] {
+            assert_eq!(next_after_sign_out(&referer(referer_value)), None, "{referer_value}");
+        }
+
+        assert_eq!(next_after_sign_out(&HeaderMap::new()), None, "no header");
     }
 
     #[test]
