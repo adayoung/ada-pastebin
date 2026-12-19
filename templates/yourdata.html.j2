@@ -1,0 +1,133 @@
+{% extends "pastebin.html.j2" %}
+
+{% block meta %}
+<meta name="robots" content="noindex" />
+{% endblock %}
+
+{% block title %}Your data{% endblock %}
+
+{% block captcha %}{% endblock %}
+
+{% block moretail %}
+{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <h1 class="mb-0">Your data <span aria-hidden="true">💖</span></h1>
+      <a class="btn btn-outline-secondary" href="/pastebin/mypastes">Back to My Pastes</a>
+    </div>
+
+    {% if stats.pastes == 0 %}
+    <div class="card text-bg-dark border-secondary text-center">
+      <div class="card-body py-5">
+        <div class="display-4" aria-hidden="true">🌱</div>
+        <p class="lead mb-1">Nothing here yet!</p>
+        <p class="mb-3">Your first paste will land right here, all cosy and counted.</p>
+        <a class="btn btn-primary" href="/pastebin/">Make a paste</a>
+      </div>
+    </div>
+    {% else %}
+    <p class="lead">
+      A little look at everything you've pasted here{% if let Some(since) = stats.since() %}, since {{ since }}{% endif %}!
+    </p>
+
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-md-3">
+        <div class="card text-bg-dark border-secondary h-100 text-center">
+          <div class="card-body">
+            <div class="fs-1" aria-hidden="true">🌱</div>
+            <div class="fs-3 fw-bold">{{ stats.pastes }}</div>
+            <div>paste{% if stats.pastes != 1 %}s{% endif %} shared</div>
+            <div class="small text-light opacity-75 mt-1">
+              {{ stats.in_datastore() }} in the datastore<br>{{ stats.on_drive }} on Google Drive
+              {% if stats.encrypted > 0 %}
+              <br>{{ stats.encrypted }} encrypted <span aria-hidden="true">🔐</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card text-bg-dark border-secondary h-100 text-center">
+          <div class="card-body">
+            <div class="fs-1" aria-hidden="true">📦</div>
+            <div class="fs-3 fw-bold">{{ stats.size() }}</div>
+            <div>of data tucked away</div>
+            <div class="small text-light opacity-75 mt-1">
+              {{ stats.store_size() }} in the datastore<br>{{ stats.drive_size() }} on Google Drive
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card text-bg-dark border-secondary h-100 text-center">
+          <div class="card-body">
+            <div class="fs-1" aria-hidden="true">👀</div>
+            <div class="fs-3 fw-bold">{{ stats.views }}</div>
+            <div>view{% if stats.views != 1 %}s{% endif %} collected</div>
+            <div class="small text-light opacity-75 mt-1">across all your pastes</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card text-bg-dark border-secondary h-100 text-center">
+          <div class="card-body">
+            <div class="fs-1" aria-hidden="true">🌸</div>
+            {% if let Some(since) = stats.since() %}
+            <div class="fs-3 fw-bold">{{ since }}</div>
+            {% endif %}
+            <div>first paste</div>
+            <div class="small text-light opacity-75 mt-1">and still going!</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card text-bg-dark border-secondary mb-4">
+      <div class="card-body">
+        <h2 class="h5 card-title">Your pasting skyline <span aria-hidden="true">🏙️</span></h2>
+        <p class="card-text small text-light opacity-75">
+          The last {{ crate::yourdata::CHART_MONTHS }} months. Taller bars are busier months!
+        </p>
+        <svg class="activity-chart" viewBox="0 0 {{ crate::yourdata::CHART_WIDTH }} {{ crate::yourdata::CHART_HEIGHT }}"
+          role="img" aria-labelledby="activity-chart-title" xmlns="http://www.w3.org/2000/svg">
+          <title id="activity-chart-title">
+            Your pasting activity over the last {{ crate::yourdata::CHART_MONTHS }} months, month by month.
+          </title>
+          {% for bar in bars %}
+          <g>
+            <title>{{ bar.title }}</title>
+            {% if bar.total == 0 %}
+            <rect class="bar-empty" x="{{ bar.x }}" y="{{ bar.stack_y }}" width="{{ crate::yourdata::BAR_WIDTH }}" height="{{ bar.stack_h }}" rx="1.5" />
+            {% else %}
+            {% if bar.drive_h > 0 %}
+            <rect class="bar-drive" x="{{ bar.x }}" y="{{ bar.stack_y }}" width="{{ crate::yourdata::BAR_WIDTH }}" height="{{ bar.stack_h }}" rx="4" />
+            {% endif %}
+            {% if bar.store_h > 0 %}
+            <rect class="bar-store" x="{{ bar.x }}" y="{{ bar.store_y }}" width="{{ crate::yourdata::BAR_WIDTH }}" height="{{ bar.store_h }}" rx="4" />
+            {% endif %}
+            {% endif %}
+            <text class="bar-label" x="{{ bar.label_x }}" y="{{ crate::yourdata::CHART_LABEL_Y }}" text-anchor="middle">{{ bar.label }}</text>
+          </g>
+          {% endfor %}
+        </svg>
+        {% if recent == 0 %}
+        <p class="small mt-2 mb-0">A quiet year so far, no pastes in the last {{ crate::yourdata::CHART_MONTHS }} months <span aria-hidden="true">🌙</span></p>
+        {% endif %}
+        <ul class="list-inline small mt-3 mb-0">
+          <li class="list-inline-item"><span class="legend-dot legend-store"></span> Datastore</li>
+          <li class="list-inline-item"><span class="legend-dot legend-drive"></span> Google Drive</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="small text-light opacity-75">
+      Pastes saved to Google Drive live in your own Drive. We keep a pointer to them, but not access to your Drive:
+      that's let go as soon as a paste is saved.
+    </p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

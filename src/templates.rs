@@ -1,4 +1,5 @@
 use crate::paste::{Paste, SearchPaste};
+use crate::yourdata::{ActivityBar, DataStats};
 use askama::Template;
 use axum::{
     http::StatusCode,
@@ -93,6 +94,18 @@ pub struct MyPastesTemplate {
     /// primary colour, like the tags that were searched for on the search page.
     pub active_tags: Vec<String>,
     pub title: String,
+}
+
+#[derive(Template)]
+#[template(path = "yourdata.html.j2")]
+pub struct YourDataTemplate {
+    pub static_domain: String,
+    pub user_id: Option<String>,
+    pub stats: DataStats,
+    /// One bar for each of the last few months, oldest first.
+    pub bars: Vec<ActivityBar>,
+    /// How many pastes the bars add up to.
+    pub recent: i64,
 }
 
 #[derive(Template)]
@@ -528,5 +541,153 @@ mod tests {
         keys.sort();
 
         assert_eq!(keys, ["date", "format", "paste_id", "tags", "title", "views"]);
+    }
+
+    #[test]
+    fn my_pastes_signed_in_links_to_your_data_and_signed_out_does_not() {
+        let signed_in = render(vec![], 1, 1, 0, "", "");
+        assert!(signed_in.contains("href=\"/pastebin/yourdata\""));
+        assert!(signed_in.contains("Your data"));
+
+        let signed_out = render_signed_out(vec![]);
+        assert!(!signed_out.contains("/pastebin/yourdata"));
+    }
+
+    fn data_stats(pastes: i64, on_drive: i64, encrypted: i64) -> DataStats {
+        DataStats {
+            pastes,
+            on_drive,
+            encrypted,
+            store_bytes: 2048,
+            drive_bytes: 1024 * 1024,
+            views: 123,
+            first_date: Some(Utc.with_ymd_and_hms(2026, 3, 9, 8, 0, 0).unwrap()),
+        }
+    }
+
+    fn render_your_data(stats: DataStats, bars: Vec<ActivityBar>) -> String {
+        let recent = bars.iter().map(|bar| bar.total).sum();
+        YourDataTemplate {
+            static_domain: "static.example.test".to_string(),
+            user_id: Some("sha256-abc".to_string()),
+            stats,
+            bars,
+            recent,
+        }
+        .render()
+        .unwrap()
+    }
+
+    fn december_bars(datastore: i64, drive: i64) -> Vec<ActivityBar> {
+        let counts = [crate::yourdata::MonthCount {
+            year: 2026,
+            month: 12,
+            datastore,
+            drive,
+        }];
+        crate::yourdata::activity_bars(
+            &counts,
+            Utc.with_ymd_and_hms(2026, 12, 19, 14, 0, 0).unwrap(),
+        )
+    }
+
+    #[test]
+    fn your_data_shows_the_totals() {
+        let html = render_your_data(data_stats(10, 4, 0), december_bars(6, 4));
+
+        assert!(html.contains("Your data"));
+        assert!(html.contains("<div class=\"fs-3 fw-bold\">10</div>"));
+        assert!(html.contains("pastes shared"));
+        assert!(html.contains("6 in the datastore<br>4 on Google Drive"));
+        assert!(html.contains("<div class=\"fs-3 fw-bold\">1 MB</div>"));
+        assert!(html.contains("2 KB in the datastore<br>1 MB on Google Drive"));
+        assert!(html.contains("<div class=\"fs-3 fw-bold\">123</div>"));
+        assert!(html.contains("views collected"));
+        assert!(html.contains("<div class=\"fs-3 fw-bold\">March 2026</div>"));
+        assert!(html.contains("since March 2026!"));
+    }
+
+    #[test]
+    fn your_data_uses_singular_words_for_one_of_things() {
+        let mut stats = data_stats(1, 0, 0);
+        stats.views = 1;
+        let html = render_your_data(stats, december_bars(1, 0));
+
+        assert!(html.contains("paste shared"));
+        assert!(!html.contains("pastes shared"));
+        assert!(html.contains("view collected"));
+        assert!(!html.contains("views collected"));
+    }
+
+    #[test]
+    fn your_data_mentions_encrypted_pastes_only_when_there_are_some() {
+        let with = render_your_data(data_stats(10, 0, 3), december_bars(10, 0));
+        assert!(with.contains("3 encrypted"));
+
+        let without = render_your_data(data_stats(10, 0, 0), december_bars(10, 0));
+        assert!(!without.contains("encrypted"));
+    }
+
+    #[test]
+    fn your_data_chart_has_a_bar_for_every_month_in_two_colours() {
+        let html = render_your_data(data_stats(10, 4, 0), december_bars(6, 4));
+
+        assert!(html.contains("<svg class=\"activity-chart\" viewBox=\"0 0 360 124\""));
+        assert_eq!(html.matches("<g>").count(), 12);
+        assert!(html.contains(
+            "<title>Dec 2026: 10 pastes (6 in the datastore, 4 on Google Drive)</title>"
+        ));
+        assert_eq!(html.matches("class=\"bar-store\"").count(), 1);
+        assert_eq!(html.matches("class=\"bar-drive\"").count(), 1);
+        assert_eq!(html.matches("class=\"bar-empty\"").count(), 11);
+        assert!(html.contains("class=\"legend-dot legend-store\""));
+        assert!(html.contains("class=\"legend-dot legend-drive\""));
+        assert!(!html.contains("A quiet year"));
+    }
+
+    #[test]
+    fn your_data_chart_leaves_out_a_colour_nobody_used() {
+        let html = render_your_data(data_stats(5, 0, 0), december_bars(5, 0));
+
+        assert_eq!(html.matches("class=\"bar-store\"").count(), 1);
+        assert_eq!(html.matches("class=\"bar-drive\"").count(), 0);
+    }
+
+    #[test]
+    fn your_data_says_so_when_the_last_year_was_quiet() {
+        // Pastes from long ago still count in the totals, but the chart is empty.
+        let html = render_your_data(data_stats(5, 0, 0), december_bars(0, 0));
+
+        assert!(html.contains("A quiet year so far"));
+        assert_eq!(html.matches("class=\"bar-empty\"").count(), 12);
+        assert!(!html.contains("class=\"bar-store\""));
+    }
+
+    #[test]
+    fn your_data_without_pastes_is_a_friendly_empty_state() {
+        let mut stats = data_stats(0, 0, 0);
+        stats.first_date = None;
+        let html = render_your_data(stats, december_bars(0, 0));
+
+        assert!(html.contains("Nothing here yet!"));
+        assert!(html.contains("href=\"/pastebin/\""));
+        assert!(!html.contains("<svg"));
+        assert!(!html.contains("shared</div>"));
+    }
+
+    #[test]
+    fn your_data_is_kept_out_of_search_engines_and_links_back() {
+        let html = render_your_data(data_stats(1, 0, 0), december_bars(1, 0));
+
+        assert!(html.contains("<meta name=\"robots\" content=\"noindex\" />"));
+        assert!(html.contains("href=\"/pastebin/mypastes\""));
+        assert!(html.contains("Sign Out"));
+    }
+
+    #[test]
+    fn your_data_says_the_drive_access_is_let_go() {
+        let html = render_your_data(data_stats(1, 1, 0), december_bars(0, 1));
+
+        assert!(html.contains("not access to your Drive"));
     }
 }

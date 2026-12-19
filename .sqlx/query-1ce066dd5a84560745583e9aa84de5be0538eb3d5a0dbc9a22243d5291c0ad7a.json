@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            EXTRACT(YEAR FROM date AT TIME ZONE 'UTC')::int4 AS \"year!\",\n            EXTRACT(MONTH FROM date AT TIME ZONE 'UTC')::int4 AS \"month!\",\n            COUNT(*) FILTER (WHERE gdrivedl IS NULL) AS \"datastore!\",\n            COUNT(*) FILTER (WHERE gdrivedl IS NOT NULL) AS \"drive!\"\n        FROM pastebin\n        WHERE user_id = $1 AND date >= $2\n        GROUP BY 1, 2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "year!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "month!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "datastore!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "drive!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1ce066dd5a84560745583e9aa84de5be0538eb3d5a0dbc9a22243d5291c0ad7a"
+}

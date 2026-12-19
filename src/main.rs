@@ -36,6 +36,7 @@ mod session;
 mod static_files;
 mod templates;
 mod utils;
+mod yourdata;
 
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
@@ -130,6 +131,7 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/pastebin/auth/gdrive/start", get(gdrive::auth_start))
         .route("/pastebin/auth/gdrive/finish", get(gdrive::auth_finish))
         .route("/pastebin/about", get(about))
+        .route("/pastebin/yourdata", get(yourdata))
         .route("/pastebin/search/", get(search))
         .route("/pastebin/s3-proxy/{*object_key}", get(gets3content))
         .route("/pastebinc/{paste_id}/content", get(getdrivecontent))
@@ -594,6 +596,46 @@ fn my_pastes_response(token: CsrfToken, template: templates::MyPastesTemplate) -
         templates::HtmlTemplate(template),
     )
         .into_response()
+}
+
+/// A friendly look at what the signed in person has pasted: how many pastes, how
+/// much data, and a vague chart of when. Everything on it is theirs alone, so
+/// signed out visitors are sent to sign in and come straight back, and like My
+/// Pastes it stays out of search engines and shared caches.
+///
+/// There are no forms on the page, so unlike My Pastes it doesn't need a CSRF
+/// token and sits outside the CSRF layer.
+async fn yourdata(
+    State(state): State<Arc<runtime::AppState>>,
+    cookies: Cookies,
+) -> Result<Response, errors::PastebinError> {
+    let (user_id, _) = utils::get_user_id(&state, &cookies);
+    let Some(user_id) = user_id else {
+        return Ok(
+            Redirect::to("/pastebin/auth/discord/start?next=/pastebin/yourdata").into_response(),
+        );
+    };
+
+    let now = chrono::Utc::now();
+    let stats = yourdata::stats(&state.db, &user_id).await?;
+    let counts = yourdata::monthly_counts(&state.db, &user_id, yourdata::window_start(now)).await?;
+    let bars = yourdata::activity_bars(&counts, now);
+    let recent = bars.iter().map(|bar| bar.total).sum();
+
+    Ok((
+        [
+            (X_ROBOTS_TAG, "noindex"),
+            (CACHE_CONTROL, "private, no-store"),
+        ],
+        templates::HtmlTemplate(templates::YourDataTemplate {
+            static_domain: state.config.static_domain.clone(),
+            user_id: Some(user_id),
+            stats,
+            bars,
+            recent,
+        }),
+    )
+        .into_response())
 }
 
 /// Moves the ticked pastes from this browser into the signed in account.

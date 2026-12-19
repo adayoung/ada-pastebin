@@ -171,3 +171,45 @@ article div#content-terminal {
         animation: none;
     }
 }
+
+/* "Your data" page */
+.activity-chart {
+    display: block;
+    width: 100%;
+    max-width: 36rem;
+    height: auto;
+}
+
+.activity-chart .bar-store {
+    fill: #ff8fb8;
+}
+
+.activity-chart .bar-drive {
+    fill: #7bdcb5;
+}
+
+.activity-chart .bar-empty {
+    fill: #6c757d;
+    opacity: 0.6;
+}
+
+.activity-chart .bar-label {
+    fill: #adb5bd;
+    font-size: 10px;
+}
+
+.legend-dot {
+    display: inline-block;
+    width: 0.85rem;
+    height: 0.85rem;
+    border-radius: 50%;
+    vertical-align: -0.1rem;
+}
+
+.legend-store {
+    background-color: #ff8fb8;
+}
+
+.legend-drive {
+    background-color: #7bdcb5;
+}
