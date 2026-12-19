@@ -5,7 +5,7 @@ use crate::errors::PastebinError;
 use axum::{
     extract::{Query, State},
     http::header::LOCATION,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use chrono::Utc;
@@ -37,10 +37,18 @@ fn get_identity_client() -> &'static reqwest::Client {
     IDENTITY_CLIENT.get_or_init(reqwest::Client::new)
 }
 
+const FINISH_PATH: &str = "/pastebin/auth/discord/finish";
+
 pub async fn start(
     State(state): State<Arc<runtime::AppState>>,
     cookies: Cookies,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
+    // Remember where they came from, so we can send them back after signing in.
+    let next = oauth::next_for_sign_in(params.get("next").map(String::as_str), &headers);
+    oauth::store_next(&state, &cookies, "discord", next.as_deref(), FINISH_PATH);
+
     let client = get_oauth_client();
     oauth::init(
         &state,
@@ -48,7 +56,7 @@ pub async fn start(
         &cookies,
         "discord",
         &state.config.discord_oauth.scopes,
-        "/pastebin/auth/discord/finish",
+        FINISH_PATH,
     )
 }
 
@@ -64,6 +72,9 @@ pub async fn finish(
     let code = params.get("code").unwrap().to_string();
     let state_param = params.get("state").unwrap().to_string();
 
+    // Where to send them afterwards (this clears the cookie it was kept in).
+    let next = oauth::take_next(&state, &cookies, "discord", FINISH_PATH);
+
     let client = get_oauth_client();
     let token = oauth::finish(
         &state,
@@ -72,7 +83,7 @@ pub async fn finish(
         "discord",
         &code,
         state_param.as_str(),
-        "/pastebin/auth/discord/finish",
+        FINISH_PATH,
     )
     .await?;
 
@@ -88,7 +99,8 @@ pub async fn finish(
     let cookies = cookies.private(&state.cookie_key);
     cookies.add(utils::build_auth_cookie(&state, session_id));
 
-    Ok((StatusCode::SEE_OTHER, [(LOCATION, "/pastebin/")], "").into_response())
+    let next = next.unwrap_or_else(|| "/pastebin/".to_string());
+    Ok((StatusCode::SEE_OTHER, [(LOCATION, next)], "").into_response())
 }
 
 
