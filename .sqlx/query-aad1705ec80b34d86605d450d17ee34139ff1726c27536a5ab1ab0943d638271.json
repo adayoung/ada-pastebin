@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE pastebin\n            SET user_id = $1\n            WHERE paste_id = ANY($2::varchar[]) AND user_id IS NULL\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "VarcharArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aad1705ec80b34d86605d450d17ee34139ff1726c27536a5ab1ab0943d638271"
+}

@@ -9,7 +9,7 @@
 {% block captcha %}{% endblock %}
 
 {% block moretail %}
-<script src="//{{ static_domain }}/static/js/mypastes.js?t=20261218"></script>
+<script src="//{{ static_domain }}/static/js/mypastes.js?t=20261219"></script>
 {% endblock %}
 
 {% block content %}
@@ -20,13 +20,50 @@
     {% if user_id.is_none() %}
     <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
       <span>
-        These are the pastes made from this browser. Sign in with Discord and the pastes you make from then on
-        are kept with your account! Only your {{ crate::session::MAX_SESSION_PASTES }} most recent pastes are
+        These are the pastes made from this browser. Sign in with Discord to add them to your account, and you
+        get to pick which ones! Only your {{ crate::session::MAX_SESSION_PASTES }} most recent pastes are
         remembered here, and this list ends when you close your browser.
       </span>
       <a class="btn btn-primary" href="/pastebin/auth/discord/start?next=/pastebin/mypastes">Sign In</a>
     </div>
     {% else %}
+    {% if !found.is_empty() %}
+    <form action="/pastebin/mypastes/claim" class="card text-bg-dark border-info mb-4" id="claim-form" method="post">
+      <div class="card-body">
+        <h2 class="h5 card-title">Found in this browser</h2>
+        <p class="card-text">
+          These pastes were made here before you signed in. Tick the ones to add to your account.
+          Any you leave out stay anonymous.
+        </p>
+        <input name="csrf_token" type="hidden" value="{{ csrf_token }}">
+        <table class="table table-dark table-sm align-middle mb-3">
+          <thead>
+            <tr>
+              <th scope="col">
+                <input checked class="form-check-input d-none" id="claim-all" type="checkbox" aria-label="Select all">
+              </th>
+              <th scope="col">Title</th>
+              <th scope="col">Posted</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for paste in found %}
+            <tr>
+              <td>
+                <input checked class="form-check-input claim-box" id="claim-{{ paste.paste_id }}" name="paste_id"
+                  type="checkbox" value="{{ paste.paste_id }}" aria-label="Claim {{ paste.get_title() }}">
+              </td>
+              <td><a class="text-decoration-none" href="/pastebin/{{ paste.paste_id }}">{{ paste.get_title() }}</a></td>
+              <td><time datetime="{{ paste.get_date_iso() }}">{{ paste.get_date() }} UTC</time></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <button class="btn btn-primary" id="claim-button" type="submit">Claim selected</button>
+      </div>
+    </form>
+    {% endif %}
+
     <form action="/pastebin/mypastes" class="row g-2 mb-3" method="get" role="search">
       <div class="col-12 col-md-4">
         <label class="visually-hidden" for="titlebox">Search Titles</label>

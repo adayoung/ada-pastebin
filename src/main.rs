@@ -121,6 +121,8 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/pastebin/", get(pastebin).merge(limits::paste_upload(post(newpaste))))
         .route("/pastebin/{paste_id}", get(getpaste).patch(editpaste).delete(delpaste))
         .route("/pastebin/auth/logout", post(logout))
+        .route("/pastebin/mypastes", get(mypastes))
+        .route("/pastebin/mypastes/claim", post(claim_pastes))
         .layer(DefaultBodyLimit::max(limits::SMALL_BODY_LIMIT))
         .layer(CsrfLayer::new(csrf_config))
         .route("/pastebin/auth/discord/start", get(discord::start))
@@ -128,7 +130,6 @@ async fn main() -> Result<(), anyhow::Error> {
         .route("/pastebin/auth/gdrive/start", get(gdrive::auth_start))
         .route("/pastebin/auth/gdrive/finish", get(gdrive::auth_finish))
         .route("/pastebin/about", get(about))
-        .route("/pastebin/mypastes", get(mypastes))
         .route("/pastebin/search/", get(search))
         .route("/pastebin/s3-proxy/{*object_key}", get(gets3content))
         .route("/pastebinc/{paste_id}/content", get(getdrivecontent))
@@ -484,6 +485,7 @@ const MAX_SEARCH_PAGE: i64 = 1000;
 async fn mypastes(
     State(state): State<Arc<runtime::AppState>>,
     cookies: Cookies,
+    token: CsrfToken,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, errors::PastebinError> {
     // Signed out visitors get the anonymous pastes made from this browser, as
@@ -499,9 +501,11 @@ async fn mypastes(
         };
 
         let total = pastes.len() as i64;
-        return Ok(my_pastes_response(templates::MyPastesTemplate {
+        return Ok(my_pastes_response(None, templates::MyPastesTemplate {
             static_domain: state.config.static_domain.clone(),
             user_id: None,
+            csrf_token: String::new(),
+            found: Vec::new(),
             pastes,
             page: 1,
             pages: 1,
@@ -544,9 +548,24 @@ async fn mypastes(
         page
     };
 
-    Ok(my_pastes_response(templates::MyPastesTemplate {
+    // Anonymous pastes from this browser that can be claimed. Nothing to look up
+    // when the cookie is empty.
+    let remembered = Vec::from(session::get_session(&state, &cookies));
+    let found = if remembered.is_empty() {
+        Vec::new()
+    } else {
+        paste::Paste::list_for_session(&state.db, &remembered).await?
+    };
+
+    let csrf_token = token.authenticity_token().map_err(|err| {
+        errors::PastebinError::Internal(format!("Failed to build a CSRF token: {}", err))
+    })?;
+
+    Ok(my_pastes_response(Some(token), templates::MyPastesTemplate {
         static_domain: state.config.static_domain.clone(),
         user_id: Some(user_id),
+        csrf_token,
+        found,
         pastes,
         page,
         pages,
@@ -559,8 +578,10 @@ async fn mypastes(
 
 /// A list of pastes, signed in or not, shouldn't end up in search engines, and
 /// it's personal, so no shared cache (Cloudflare, say) should keep a copy.
-fn my_pastes_response(template: templates::MyPastesTemplate) -> Response {
+/// Signed in pages also set the CSRF cookie their claim form needs.
+fn my_pastes_response(token: Option<CsrfToken>, template: templates::MyPastesTemplate) -> Response {
     (
+        token,
         [
             (X_ROBOTS_TAG, "noindex"),
             (CACHE_CONTROL, "private, no-store"),
@@ -568,6 +589,37 @@ fn my_pastes_response(template: templates::MyPastesTemplate) -> Response {
         templates::HtmlTemplate(template),
     )
         .into_response()
+}
+
+/// Moves the ticked pastes from this browser into the signed in account.
+async fn claim_pastes(
+    State(state): State<Arc<runtime::AppState>>,
+    cookies: Cookies,
+    token: CsrfToken,
+    Form(pairs): Form<Vec<(String, String)>>,
+) -> Result<Response, errors::PastebinError> {
+    let csrf_error = || errors::PastebinError::Auth("CSRF token is not valid!".to_string());
+
+    let form = forms::ClaimForm::from_pairs(pairs).ok_or_else(csrf_error)?;
+    if token.verify(&form.csrf_token).is_err() {
+        return Err(csrf_error());
+    }
+
+    let (user_id, _) = utils::get_user_id(&state, &cookies);
+    let Some(user_id) = user_id else {
+        return Err(errors::PastebinError::Auth("Please sign in first!".to_string()));
+    };
+
+    // Never trust the form alone: only pastes this browser really made can be
+    // claimed. Paste::claim then skips any that have an owner by now.
+    let remembered = session::get_session(&state, &cookies);
+    let paste_ids = session::claimable(&form.paste_ids, &remembered);
+    if !paste_ids.is_empty() {
+        let claimed = paste::Paste::claim(&state.db, &user_id, &paste_ids).await?;
+        info!("{} claimed {} anonymous paste(s)", user_id, claimed);
+    }
+
+    Ok(Redirect::to("/pastebin/mypastes").into_response())
 }
 
 async fn search(

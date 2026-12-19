@@ -585,6 +585,33 @@ impl Paste {
         Ok(pastes)
     }
 
+    /// Makes `user_id` the owner of the anonymous pastes among `paste_ids`, and
+    /// returns how many changed hands.
+    ///
+    /// Only pastes nobody owns can be claimed, and that check is in the query on
+    /// purpose. Signing out only forgets the login and leaves the `_pb_session`
+    /// cookie alone, so someone else can sign in on the same browser later. A
+    /// paste that's already owned by an account must never be taken over.
+    pub async fn claim(
+        db: &PgPool,
+        user_id: &str,
+        paste_ids: &[String],
+    ) -> Result<u64, PastebinError> {
+        let result = query!(
+            r#"
+            UPDATE pastebin
+            SET user_id = $1
+            WHERE paste_id = ANY($2::varchar[]) AND user_id IS NULL
+            "#,
+            user_id,
+            paste_ids,
+        )
+        .execute(db)
+        .await?;
+
+        Ok(result.rows_affected())
+    }
+
     pub fn get_content_url(&self, s3_bucket_url: &str) -> String {
         if self.gdrivedl.is_none() {
             format!("{}{}", s3_bucket_url, self.s3_key)

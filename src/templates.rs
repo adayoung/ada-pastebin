@@ -77,6 +77,10 @@ pub struct SearchTemplate {
 pub struct MyPastesTemplate {
     pub static_domain: String,
     pub user_id: Option<String>,
+    /// For the claim form, so only used when signed in.
+    pub csrf_token: String,
+    /// Anonymous pastes from this browser that a signed in user can claim.
+    pub found: Vec<SearchPaste>,
     pub pastes: Vec<SearchPaste>,
     pub page: i64,
     pub pages: i64,
@@ -132,6 +136,8 @@ mod tests {
         MyPastesTemplate {
             static_domain: "static.example.test".to_string(),
             user_id: Some("sha256-abc".to_string()),
+            csrf_token: "tok-123".to_string(),
+            found: Vec::new(),
             pastes,
             page,
             pages,
@@ -149,10 +155,30 @@ mod tests {
         MyPastesTemplate {
             static_domain: "static.example.test".to_string(),
             user_id: None,
+            csrf_token: String::new(),
+            found: Vec::new(),
             pastes,
             page: 1,
             pages: 1,
             total,
+            tags: String::new(),
+            active_tags: Vec::new(),
+            title: String::new(),
+        }
+        .render()
+        .unwrap()
+    }
+
+    fn render_found(user_id: Option<&str>, found: Vec<SearchPaste>) -> String {
+        MyPastesTemplate {
+            static_domain: "static.example.test".to_string(),
+            user_id: user_id.map(str::to_string),
+            csrf_token: "tok-123".to_string(),
+            found,
+            pastes: Vec::new(),
+            page: 1,
+            pages: 1,
+            total: 0,
             tags: String::new(),
             active_tags: Vec::new(),
             title: String::new(),
@@ -315,5 +341,66 @@ mod tests {
         assert!(signed_in.contains("href=\"/pastebin/mypastes\">My Pastes</a>"));
         assert!(signed_in.contains("Sign Out"));
         assert!(!signed_in.contains("Sign In</a>"));
+    }
+
+    #[test]
+    fn my_pastes_found_card_lists_every_paste_ticked_and_ready_to_claim() {
+        let html = render_found(
+            Some("sha256-abc"),
+            vec![
+                paste("abc123", Some("First"), &[]),
+                paste("def456", Some("Second"), &[]),
+            ],
+        );
+
+        assert!(html.contains("Found in this browser"));
+        assert!(html.contains("action=\"/pastebin/mypastes/claim\""));
+        assert!(html.contains("method=\"post\""));
+        assert!(html.contains("name=\"csrf_token\" type=\"hidden\" value=\"tok-123\""));
+        assert!(html.contains("Claim selected"));
+
+        // One tick box per paste, all ticked to begin with.
+        for id in ["abc123", "def456"] {
+            let box_start = html.find(&format!("id=\"claim-{id}\"")).expect(id);
+            let tag_start = html[..box_start].rfind("<input").unwrap();
+            let tag_end = box_start + html[box_start..].find('>').unwrap();
+            let tag = &html[tag_start..tag_end];
+            assert!(tag.contains("checked"), "{id} should start ticked: {tag}");
+            assert!(tag.contains("name=\"paste_id\""), "{tag}");
+            assert!(tag.contains(&format!("value=\"{id}\"")), "{tag}");
+        }
+        assert_eq!(html.matches("name=\"paste_id\"").count(), 2);
+        // The select-all box starts hidden: the page's JavaScript reveals it.
+        assert!(html.contains("class=\"form-check-input d-none\" id=\"claim-all\""));
+    }
+
+    #[test]
+    fn my_pastes_found_card_escapes_titles() {
+        let html = render_found(
+            Some("sha256-abc"),
+            vec![paste("abc123", Some("\"><script>boo()</script>"), &[])],
+        );
+
+        assert!(!html.contains("<script>boo()</script>"));
+    }
+
+    #[test]
+    fn my_pastes_found_card_is_left_out_when_there_is_nothing_to_claim() {
+        let html = render_found(Some("sha256-abc"), vec![]);
+
+        assert!(!html.contains("Found in this browser"));
+        assert!(!html.contains("/pastebin/mypastes/claim"));
+        assert!(!html.contains("tok-123"));
+    }
+
+    #[test]
+    fn my_pastes_found_card_is_never_shown_signed_out() {
+        // Signed out visitors already see these pastes in the main list; there
+        // is nothing to claim them into yet.
+        let html = render_found(None, vec![paste("abc123", Some("First"), &[])]);
+
+        assert!(!html.contains("Found in this browser"));
+        assert!(!html.contains("/pastebin/mypastes/claim"));
+        assert!(!html.contains("tok-123"));
     }
 }
