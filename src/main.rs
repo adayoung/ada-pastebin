@@ -488,6 +488,13 @@ async fn mypastes(
     token: CsrfToken,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, errors::PastebinError> {
+    // Both views have edit and delete buttons, and the claim form, and they all
+    // need a CSRF token.
+    let csrf_token = token.authenticity_token().map_err(|err| {
+        errors::PastebinError::Internal(format!("Failed to build a CSRF token: {}", err))
+    })?;
+    let s3_bucket_url = state.config.s3_bucket_url.clone();
+
     // Signed out visitors get the anonymous pastes made from this browser, as
     // remembered by the _pb_session cookie, and a banner inviting them to sign in.
     // No searching or paging: there are never more than MAX_SESSION_PASTES.
@@ -501,10 +508,11 @@ async fn mypastes(
         };
 
         let total = pastes.len() as i64;
-        return Ok(my_pastes_response(None, templates::MyPastesTemplate {
+        return Ok(my_pastes_response(token, templates::MyPastesTemplate {
             static_domain: state.config.static_domain.clone(),
+            s3_bucket_url,
             user_id: None,
-            csrf_token: String::new(),
+            csrf_token,
             found: Vec::new(),
             pastes,
             page: 1,
@@ -557,12 +565,9 @@ async fn mypastes(
         paste::Paste::list_for_session(&state.db, &remembered).await?
     };
 
-    let csrf_token = token.authenticity_token().map_err(|err| {
-        errors::PastebinError::Internal(format!("Failed to build a CSRF token: {}", err))
-    })?;
-
-    Ok(my_pastes_response(Some(token), templates::MyPastesTemplate {
+    Ok(my_pastes_response(token, templates::MyPastesTemplate {
         static_domain: state.config.static_domain.clone(),
+        s3_bucket_url,
         user_id: Some(user_id),
         csrf_token,
         found,
@@ -578,8 +583,8 @@ async fn mypastes(
 
 /// A list of pastes, signed in or not, shouldn't end up in search engines, and
 /// it's personal, so no shared cache (Cloudflare, say) should keep a copy.
-/// Signed in pages also set the CSRF cookie their claim form needs.
-fn my_pastes_response(token: Option<CsrfToken>, template: templates::MyPastesTemplate) -> Response {
+/// The page also sets the CSRF cookie that goes with the token in its forms.
+fn my_pastes_response(token: CsrfToken, template: templates::MyPastesTemplate) -> Response {
     (
         token,
         [

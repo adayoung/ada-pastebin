@@ -152,6 +152,12 @@ pub struct SearchPaste {
     pub format: PasteFormat,
     pub date: DateTime<Utc>,
     pub views: i64,
+    // Where the content lives, for the download button on My Pastes. These
+    // stay out of the JSON that search sends.
+    #[serde(skip)]
+    pub s3_key: String,
+    #[serde(skip)]
+    pub gdrivedl: Option<String>,
 }
 
 impl SearchPaste {
@@ -177,6 +183,27 @@ impl SearchPaste {
 
     pub fn get_tags(&self) -> Vec<String> {
         self.tags.clone().unwrap_or_default()
+    }
+
+    /// The title as it was typed, for the edit box. Unlike `get_title` this
+    /// doesn't fall back to the paste id, so saving an untitled paste doesn't
+    /// quietly turn its id into its title.
+    pub fn get_edit_title(&self) -> String {
+        self.title.clone().unwrap_or_default()
+    }
+
+    /// The tags as the edit box wants them: separated by spaces.
+    pub fn get_tags_text(&self) -> String {
+        self.get_tags().join(" ")
+    }
+
+    /// Where to download the content from, same as the download button on the
+    /// paste's own page. Pastes kept on Google Drive have no such button there,
+    /// so None.
+    pub fn get_download_url(&self, s3_bucket_url: &str) -> Option<String> {
+        self.gdrivedl
+            .is_none()
+            .then(|| format!("{}{}", s3_bucket_url, self.s3_key))
     }
 }
 
@@ -477,7 +504,7 @@ impl Paste {
         let pastes = query_as!(
             SearchPaste,
             "
-            SELECT paste_id, title, tags, format, date, views
+            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl
             FROM pastebin
             WHERE
                 tags @> $1::varchar[]
@@ -495,6 +522,9 @@ impl Paste {
     }
 
     /// The user's own pastes, newest first, for the "my pastes" page.
+    ///
+    /// Encrypted pastes are left out: their key lives in the link they were
+    /// shared with, so a list of titles couldn't open them anyway.
     ///
     /// `tags` are matched the same way as in search (the paste must have all of
     /// them) and `title` is a case-insensitive substring; empty filters match
@@ -515,10 +545,11 @@ impl Paste {
         let pastes = query_as!(
             SearchPaste,
             r#"
-            SELECT paste_id, title, tags, format, date, views
+            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl
             FROM pastebin
             WHERE
                 user_id = $1
+                AND NOT encrypted
                 AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])
                 AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)
             ORDER BY date DESC
@@ -540,6 +571,7 @@ impl Paste {
             FROM pastebin
             WHERE
                 user_id = $1
+                AND NOT encrypted
                 AND (cardinality($2::varchar[]) = 0 OR tags @> $2::varchar[])
                 AND ($3::varchar IS NULL OR strpos(LOWER(title), LOWER($3)) > 0)
             "#,
@@ -559,7 +591,8 @@ impl Paste {
     /// `paste_ids` comes from the `_pb_session` cookie. Only pastes nobody
     /// owns are returned: once a paste belongs to an account (or if a cookie
     /// names one that does) it isn't listed to whoever happens to be holding
-    /// the cookie. There's no paging, since the cookie only remembers
+    /// the cookie. Encrypted pastes are left out here too, as on the signed in
+    /// list. There's no paging, since the cookie only remembers
     /// MAX_SESSION_PASTES pastes and the query is capped to match.
     pub async fn list_for_session(
         db: &PgPool,
@@ -568,11 +601,12 @@ impl Paste {
         let pastes = query_as!(
             SearchPaste,
             r#"
-            SELECT paste_id, title, tags, format, date, views
+            SELECT paste_id, title, tags, format, date, views, s3_key, gdrivedl
             FROM pastebin
             WHERE
                 paste_id = ANY($1::varchar[])
                 AND user_id IS NULL
+                AND NOT encrypted
             ORDER BY date DESC
             LIMIT $2
             "#,

@@ -76,8 +76,10 @@ pub struct SearchTemplate {
 #[template(path = "mypastes.html.j2")]
 pub struct MyPastesTemplate {
     pub static_domain: String,
+    /// Where paste content is kept, for the download buttons.
+    pub s3_bucket_url: String,
     pub user_id: Option<String>,
-    /// For the claim form, so only used when signed in.
+    /// For the claim form and the edit and delete buttons.
     pub csrf_token: String,
     /// Anonymous pastes from this browser that a signed in user can claim.
     pub found: Vec<SearchPaste>,
@@ -122,6 +124,8 @@ mod tests {
             format: PasteFormat::Html("html".to_string()),
             date: Utc.with_ymd_and_hms(2026, 12, 18, 14, 5, 9).unwrap(),
             views: 42,
+            s3_key: format!("key-{paste_id}"),
+            gdrivedl: None,
         }
     }
 
@@ -135,6 +139,7 @@ mod tests {
     ) -> String {
         MyPastesTemplate {
             static_domain: "static.example.test".to_string(),
+            s3_bucket_url: "https://bucket.example.test/".to_string(),
             user_id: Some("sha256-abc".to_string()),
             csrf_token: "tok-123".to_string(),
             found: Vec::new(),
@@ -154,8 +159,9 @@ mod tests {
         let total = pastes.len() as i64;
         MyPastesTemplate {
             static_domain: "static.example.test".to_string(),
+            s3_bucket_url: "https://bucket.example.test/".to_string(),
             user_id: None,
-            csrf_token: String::new(),
+            csrf_token: "tok-123".to_string(),
             found: Vec::new(),
             pastes,
             page: 1,
@@ -172,6 +178,7 @@ mod tests {
     fn render_found(user_id: Option<&str>, found: Vec<SearchPaste>) -> String {
         MyPastesTemplate {
             static_domain: "static.example.test".to_string(),
+            s3_bucket_url: "https://bucket.example.test/".to_string(),
             user_id: user_id.map(str::to_string),
             csrf_token: "tok-123".to_string(),
             found,
@@ -402,5 +409,109 @@ mod tests {
         assert!(!html.contains("Found in this browser"));
         assert!(!html.contains("/pastebin/mypastes/claim"));
         assert!(!html.contains("tok-123"));
+    }
+
+    #[test]
+    fn my_pastes_rows_have_download_edit_and_delete_buttons() {
+        let html = render(
+            vec![paste("abc123", Some("Hello"), &["kitty", "fox"])],
+            1,
+            1,
+            1,
+            "",
+            "",
+        );
+
+        // Download goes straight to the content, like on the paste's own page.
+        assert!(html.contains("href=\"https://bucket.example.test/key-abc123\""));
+        assert!(html.contains("aria-label=\"Download Hello\""));
+        assert!(html.contains("download>"));
+
+        // Edit hands the title and tags to the edit box...
+        assert!(html.contains("js-edit"));
+        assert!(html.contains("aria-label=\"Edit Hello\""));
+        assert!(html.contains("data-paste-id=\"abc123\""));
+        assert!(html.contains("data-title=\"Hello\""));
+        assert!(html.contains("data-tags=\"kitty fox\""));
+
+        // ...and delete says which paste it's about.
+        assert!(html.contains("js-delete"));
+        assert!(html.contains("aria-label=\"Delete Hello\""));
+        assert!(html.contains("data-name=\"Hello\""));
+
+        // Both need JavaScript, so they start hidden.
+        assert_eq!(html.matches("d-none js-").count(), 2);
+    }
+
+    #[test]
+    fn my_pastes_edit_box_comes_with_a_csrf_token() {
+        let html = render(vec![paste("abc123", Some("Hello"), &[])], 1, 1, 1, "", "");
+
+        assert!(html.contains("id=\"edit-paste-modal\""));
+        assert!(html.contains("id=\"edit-paste-form\""));
+        assert!(html.contains("name=\"csrf_token\" value=\"tok-123\""));
+        assert!(html.contains("id=\"edit-title\" name=\"title\" maxlength=\"50\""));
+        assert!(html.contains("id=\"edit-tags\" name=\"tags\" maxlength=\"250\""));
+    }
+
+    #[test]
+    fn my_pastes_untitled_pastes_are_edited_without_their_id_as_a_title() {
+        let html = render(vec![paste("abc123", None, &[])], 1, 1, 1, "", "");
+
+        // The list shows the id in place of a title, but the edit box starts empty,
+        // so saving it doesn't make the id the title.
+        assert!(html.contains("aria-label=\"Edit abc123\""));
+        assert!(html.contains("data-title=\"\""));
+        assert!(html.contains("data-name=\"abc123\""));
+    }
+
+    #[test]
+    fn my_pastes_drive_hosted_pastes_have_no_download_button() {
+        let mut drive = paste("abc123", Some("Hello"), &[]);
+        drive.gdrivedl = Some("https://drive.example.test/file".to_string());
+        let html = render(vec![drive], 1, 1, 1, "", "");
+
+        assert!(!html.contains("Download Hello"));
+        assert!(!html.contains("bucket.example.test"));
+        // Just like on the paste's own page, the rest is still there.
+        assert!(html.contains("js-edit"));
+        assert!(html.contains("js-delete"));
+    }
+
+    #[test]
+    fn my_pastes_button_attributes_are_html_escaped() {
+        let nasty = "\"><script>boo()</script>";
+        let html = render(vec![paste("abc123", Some(nasty), &[])], 1, 1, 1, "", "");
+
+        assert!(!html.contains("<script>boo()</script>"));
+        assert!(!html.contains("data-title=\"\"><script"));
+        assert!(!html.contains("data-name=\"\"><script"));
+    }
+
+    #[test]
+    fn my_pastes_signed_out_rows_have_the_buttons_too() {
+        // Their pastes are theirs through the cookie, which is enough for the
+        // edit and delete routes, so the buttons are there as on the paste's page.
+        let html = render_signed_out(vec![paste("abc123", Some("Hello"), &[])]);
+
+        assert!(html.contains("js-edit"));
+        assert!(html.contains("js-delete"));
+        assert!(html.contains("name=\"csrf_token\" value=\"tok-123\""));
+    }
+
+    #[test]
+    fn my_pastes_empty_lists_have_no_edit_box() {
+        let html = render(vec![], 1, 1, 0, "", "");
+
+        assert!(!html.contains("edit-paste-modal"));
+    }
+
+    #[test]
+    fn my_pastes_found_card_has_no_edit_or_delete_buttons() {
+        let html = render_found(Some("sha256-abc"), vec![paste("abc123", Some("First"), &[])]);
+
+        assert!(html.contains("Found in this browser"));
+        assert!(!html.contains("js-edit"));
+        assert!(!html.contains("js-delete"));
     }
 }

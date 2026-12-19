@@ -9,7 +9,7 @@
 {% block captcha %}{% endblock %}
 
 {% block moretail %}
-<script src="//{{ static_domain }}/static/js/mypastes.js?t=20261219"></script>
+<script src="//{{ static_domain }}/static/js/mypastes.js?t=20261219b"></script>
 {% endblock %}
 
 {% block content %}
@@ -104,6 +104,7 @@
           <th>Posted</th>
           <th>Tags</th>
           <th class="text-end">Views</th>
+          <th class="text-end"><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -119,10 +120,58 @@
             {% endfor %}
           </td>
           <td class="text-end">{{ paste.views }}</td>
+          <td class="text-end text-nowrap">
+            {% if let Some(download_url) = paste.get_download_url(s3_bucket_url) %}
+            <a class="btn btn-outline-secondary btn-sm c-paste-btn" href="{{ download_url }}" title="Download"
+              aria-label="Download {{ paste.get_title() }}" download>
+              <img src="//{{ static_domain }}/static/img/download.svg" height="16" width="16" alt="" loading="lazy" />
+            </a>
+            {% endif %}
+            <button class="btn btn-outline-secondary btn-sm c-paste-btn d-none js-edit" type="button" title="Edit"
+              aria-label="Edit {{ paste.get_title() }}" data-paste-id="{{ paste.paste_id }}"
+              data-title="{{ paste.get_edit_title() }}" data-tags="{{ paste.get_tags_text() }}">
+              <img src="//{{ static_domain }}/static/img/edit.svg" height="16" width="16" alt="" loading="lazy" />
+            </button>
+            <button class="btn btn-outline-secondary btn-sm c-paste-btn d-none js-delete" type="button" title="Delete"
+              aria-label="Delete {{ paste.get_title() }}" data-paste-id="{{ paste.paste_id }}"
+              data-name="{{ paste.get_title() }}">
+              <img src="//{{ static_domain }}/static/img/trash.svg" height="16" width="16" alt="" loading="lazy" />
+            </button>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
+
+    <div class="modal fade" id="edit-paste-modal" tabindex="-1" aria-labelledby="edit-paste-modal-title" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <form id="edit-paste-form">
+            <fieldset id="edit-paste-fields">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <div class="modal-header">
+                <h2 class="modal-title fs-5" id="edit-paste-modal-title">Edit</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body">
+                <div class="mb-3">
+                  <label for="edit-title" class="form-label">Name / Title</label>
+                  <input type="text" class="form-control" id="edit-title" name="title" maxlength="50">
+                </div>
+                <div class="mb-3">
+                  <label for="edit-tags" class="form-label">Tags</label>
+                  <input type="text" class="form-control tagbox" id="edit-tags" name="tags" maxlength="250">
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <input type="submit" class="btn btn-primary bg-primary" value="Save" />
+              </div>
+            </fieldset>
+          </form>
+        </div>
+      </div>
+    </div>
 
     {% if user_id.is_some() %}
     <nav aria-label="Paste pages">
