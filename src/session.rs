@@ -3,11 +3,14 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use tower_cookies::{Cookie, Cookies};
 
+/// How many of a browser's most recent pastes `_pb_session` remembers.
+pub const MAX_SESSION_PASTES: usize = 10;
+
 pub fn update_session(state: &Arc<runtime::AppState>, cookies: &Cookies, paste_id: &str) {
     let mut paste_ids = get_session(state, cookies);
 
     paste_ids.push_back(paste_id.to_owned());
-    if paste_ids.len() > 10 {
+    if paste_ids.len() > MAX_SESSION_PASTES {
         paste_ids.pop_front();
     }
 
@@ -24,7 +27,8 @@ pub fn update_session(state: &Arc<runtime::AppState>, cookies: &Cookies, paste_i
     );
 }
 
-fn get_session(state: &Arc<runtime::AppState>, cookies: &Cookies) -> VecDeque<String> {
+/// The ids of the pastes made from this browser, oldest first.
+pub fn get_session(state: &Arc<runtime::AppState>, cookies: &Cookies) -> VecDeque<String> {
     let cookies = cookies.private(&state.cookie_key);
     let session = cookies.get(utils::get_cookie_name(state, "_pb_session").as_str());
 

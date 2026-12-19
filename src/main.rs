@@ -486,13 +486,30 @@ async fn mypastes(
     cookies: Cookies,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, errors::PastebinError> {
-    // Logged in users only: everyone else is sent off to sign in, and brought
-    // back here afterwards.
+    // Signed out visitors get the anonymous pastes made from this browser, as
+    // remembered by the _pb_session cookie, and a banner inviting them to sign in.
+    // No searching or paging: there are never more than MAX_SESSION_PASTES.
     let (user_id, _) = utils::get_user_id(&state, &cookies);
     let Some(user_id) = user_id else {
-        return Ok(
-            Redirect::to("/pastebin/auth/discord/start?next=/pastebin/mypastes").into_response(),
-        );
+        let paste_ids = Vec::from(session::get_session(&state, &cookies));
+        let pastes = if paste_ids.is_empty() {
+            Vec::new()
+        } else {
+            paste::Paste::list_for_session(&state.db, &paste_ids).await?
+        };
+
+        let total = pastes.len() as i64;
+        return Ok(my_pastes_response(templates::MyPastesTemplate {
+            static_domain: state.config.static_domain.clone(),
+            user_id: None,
+            pastes,
+            page: 1,
+            pages: 1,
+            total,
+            tags: String::new(),
+            active_tags: Vec::new(),
+            title: String::new(),
+        }));
     };
 
     let tags = paste::fix_tags(&params.get("tags").cloned());
@@ -527,7 +544,7 @@ async fn mypastes(
         page
     };
 
-    let template = templates::MyPastesTemplate {
+    Ok(my_pastes_response(templates::MyPastesTemplate {
         static_domain: state.config.static_domain.clone(),
         user_id: Some(user_id),
         pastes,
@@ -537,18 +554,20 @@ async fn mypastes(
         tags: params.get("tags").cloned().unwrap_or_default(),
         active_tags: tags,
         title,
-    };
+    }))
+}
 
-    // A user's own list of pastes shouldn't end up in search engines either, and
-    // it's personal, so no shared cache (Cloudflare, say) should keep a copy.
-    Ok((
+/// A list of pastes, signed in or not, shouldn't end up in search engines, and
+/// it's personal, so no shared cache (Cloudflare, say) should keep a copy.
+fn my_pastes_response(template: templates::MyPastesTemplate) -> Response {
+    (
         [
             (X_ROBOTS_TAG, "noindex"),
             (CACHE_CONTROL, "private, no-store"),
         ],
         templates::HtmlTemplate(template),
     )
-        .into_response())
+        .into_response()
 }
 
 async fn search(

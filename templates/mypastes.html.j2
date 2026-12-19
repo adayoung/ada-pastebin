@@ -17,6 +17,16 @@
   <div class="col">
     <h1 class="mb-3">My Pastes</h1>
 
+    {% if user_id.is_none() %}
+    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
+      <span>
+        These are the pastes made from this browser. Sign in with Discord and the pastes you make from then on
+        are kept with your account! Only your {{ crate::session::MAX_SESSION_PASTES }} most recent pastes are
+        remembered here, and this list ends when you close your browser.
+      </span>
+      <a class="btn btn-primary" href="/pastebin/auth/discord/start?next=/pastebin/mypastes">Sign In</a>
+    </div>
+    {% else %}
     <form action="/pastebin/mypastes" class="row g-2 mb-3" method="get" role="search">
       <div class="col-12 col-md-4">
         <label class="visually-hidden" for="titlebox">Search Titles</label>
@@ -37,10 +47,13 @@
       </div>
       {% endif %}
     </form>
+    {% endif %}
 
     {% if pastes.is_empty() %}
     <p class="text-light">
-      {% if total == 0 && (!title.is_empty() || !tags.is_empty()) %}
+      {% if user_id.is_none() %}
+      No pastes from this browser yet!
+      {% else if total == 0 && (!title.is_empty() || !tags.is_empty()) %}
       No pastes matched your search!
       {% else %}
       You haven't made any pastes yet!
@@ -74,6 +87,7 @@
       </tbody>
     </table>
 
+    {% if user_id.is_some() %}
     <nav aria-label="Paste pages">
       <ul class="pagination justify-content-center">
         {% if page > 1 %}
@@ -101,6 +115,7 @@
         {% endif %}
       </ul>
     </nav>
+    {% endif %}
     {% endif %}
   </div>
 </div>

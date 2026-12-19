@@ -5,6 +5,7 @@ use crate::forms::ValidDestination;
 use crate::gdrive;
 use crate::runtime;
 use crate::s3;
+use crate::session;
 use crate::utils;
 use bigdecimal::BigDecimal;
 use chrono::Utc;
@@ -550,6 +551,38 @@ impl Paste {
         .await?;
 
         Ok((pastes, count))
+    }
+
+    /// The anonymous pastes among `paste_ids`, newest first, for the My Pastes
+    /// page of someone who isn't signed in.
+    ///
+    /// `paste_ids` comes from the `_pb_session` cookie. Only pastes nobody
+    /// owns are returned: once a paste belongs to an account (or if a cookie
+    /// names one that does) it isn't listed to whoever happens to be holding
+    /// the cookie. There's no paging, since the cookie only remembers
+    /// MAX_SESSION_PASTES pastes and the query is capped to match.
+    pub async fn list_for_session(
+        db: &PgPool,
+        paste_ids: &[String],
+    ) -> Result<Vec<SearchPaste>, PastebinError> {
+        let pastes = query_as!(
+            SearchPaste,
+            r#"
+            SELECT paste_id, title, tags, format, date, views
+            FROM pastebin
+            WHERE
+                paste_id = ANY($1::varchar[])
+                AND user_id IS NULL
+            ORDER BY date DESC
+            LIMIT $2
+            "#,
+            paste_ids,
+            session::MAX_SESSION_PASTES as i64,
+        )
+        .fetch_all(db)
+        .await?;
+
+        Ok(pastes)
     }
 
     pub fn get_content_url(&self, s3_bucket_url: &str) -> String {

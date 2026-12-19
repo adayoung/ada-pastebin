@@ -144,6 +144,23 @@ mod tests {
         .unwrap()
     }
 
+    fn render_signed_out(pastes: Vec<SearchPaste>) -> String {
+        let total = pastes.len() as i64;
+        MyPastesTemplate {
+            static_domain: "static.example.test".to_string(),
+            user_id: None,
+            pastes,
+            page: 1,
+            pages: 1,
+            total,
+            tags: String::new(),
+            active_tags: Vec::new(),
+            title: String::new(),
+        }
+        .render()
+        .unwrap()
+    }
+
     const NASTY_TITLE: &str = "a&b=c #1 100% C++";
     const NASTY_TITLE_ENCODED: &str = "a%26b%3Dc%20%231%20100%25%20C%2B%2B";
 
@@ -242,5 +259,61 @@ mod tests {
 
         let no_match = render(vec![], 1, 1, 0, "", "kitten");
         assert!(no_match.contains("No pastes matched your search!"));
+    }
+
+    #[test]
+    fn my_pastes_signed_out_shows_the_banner_with_a_way_back() {
+        let html = render_signed_out(vec![paste("abc123", Some("Hello"), &[])]);
+
+        assert!(html.contains("role=\"status\""));
+        assert!(html.contains("href=\"/pastebin/auth/discord/start?next=/pastebin/mypastes\""));
+        // It's upfront about how little is remembered, and for how long.
+        assert!(html.contains(&format!(
+            "Only your {} most recent pastes",
+            crate::session::MAX_SESSION_PASTES
+        )));
+        assert!(html.contains("when you close your browser"));
+        // The pastes from this browser are listed.
+        assert!(html.contains("href=\"/pastebin/abc123\">Hello</a>"));
+    }
+
+    #[test]
+    fn my_pastes_signed_out_has_no_searching_or_paging() {
+        let html = render_signed_out(vec![paste("abc123", Some("Hello"), &[])]);
+
+        assert!(!html.contains("action=\"/pastebin/mypastes\""));
+        assert!(!html.contains("id=\"titlebox\""));
+        assert!(!html.contains("Paste pages"));
+    }
+
+    #[test]
+    fn my_pastes_signed_out_empty_list_explains_itself() {
+        let html = render_signed_out(vec![]);
+
+        assert!(html.contains("No pastes from this browser yet!"));
+        assert!(!html.contains("You haven't made any pastes yet!"));
+        // The banner is still there, so there's still a way to sign in.
+        assert!(html.contains("next=/pastebin/mypastes"));
+    }
+
+    #[test]
+    fn my_pastes_signed_in_has_no_banner() {
+        let html = render(vec![paste("abc123", Some("Hello"), &[])], 1, 1, 1, "", "");
+
+        assert!(!html.contains("role=\"status\""));
+        assert!(html.contains("id=\"titlebox\""));
+    }
+
+    #[test]
+    fn nav_shows_my_pastes_to_everyone_but_sign_out_only_when_signed_in() {
+        let signed_out = render_signed_out(vec![]);
+        assert!(signed_out.contains("href=\"/pastebin/mypastes\">My Pastes</a>"));
+        assert!(signed_out.contains("Sign In</a>"));
+        assert!(!signed_out.contains("Sign Out"));
+
+        let signed_in = render(vec![], 1, 1, 0, "", "");
+        assert!(signed_in.contains("href=\"/pastebin/mypastes\">My Pastes</a>"));
+        assert!(signed_in.contains("Sign Out"));
+        assert!(!signed_in.contains("Sign In</a>"));
     }
 }
