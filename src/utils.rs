@@ -11,7 +11,10 @@ use brotli::CompressorWriter;
 use sha2::{Sha256, Digest};
 use std::io::Write;
 use std::sync::Arc;
-use tower_cookies::{cookie::SameSite, Cookie, Cookies};
+use tower_cookies::{
+    cookie::{time::Duration, SameSite},
+    Cookie, Cookies,
+};
 use tracing::error;
 
 pub async fn extra_sugar(
@@ -186,9 +189,49 @@ pub fn get_cookie_samesite(state: &Arc<runtime::AppState>) -> SameSite {
     }
 }
 
+/// How long a browser stays signed in. The clock restarts on every request that
+/// comes with the cookie (see `refresh_auth_cookie`), so in practice it's 180
+/// days since the last visit.
+const AUTH_COOKIE_LIFETIME_DAYS: i64 = 180;
+
 pub fn build_auth_cookie<'a>(state: &Arc<runtime::AppState>, value: String) -> Cookie<'a> {
     // FIXME: This should be SameSite::Strict, but it breaks the OAuth flow
-    build_app_cookie(state, "_app_session".to_string(), value, SameSite::Lax)
+    let mut cookie = build_app_cookie(state, "_app_session".to_string(), value, SameSite::Lax);
+    // Without a Max-Age this is a session cookie, which browsers throw away when
+    // they close. Only the login cookie gets one: the others are meant to be
+    // short lived.
+    cookie.set_max_age(Duration::days(AUTH_COOKIE_LIFETIME_DAYS));
+    cookie
+}
+
+/// Keeps people signed in for as long as they keep coming back: a request that
+/// carries a valid `_app_session` cookie gets the same cookie back with a fresh
+/// lifetime.
+///
+/// This runs *before* the handler on purpose. Handlers that sign someone in or
+/// out set or remove the cookie themselves, and whatever they do replaces what
+/// we put here. Running afterwards would bring a signed out browser right back.
+pub async fn refresh_auth_cookie(
+    State(state): State<Arc<runtime::AppState>>,
+    cookies: Cookies,
+    request: Request,
+    next: Next,
+) -> Response {
+    renew_auth_cookie(&state, &cookies);
+    next.run(request).await
+}
+
+fn renew_auth_cookie(state: &Arc<runtime::AppState>, cookies: &Cookies) {
+    let cookies = cookies.private(&state.cookie_key);
+    // `get` only gives the cookie back if it decrypts, so forged or stale ones
+    // (say, from before the key changed) are left alone and nothing is issued.
+    let Some(current) = cookies.get(get_cookie_name(state, "_app_session").as_str()) else {
+        return;
+    };
+    if current.value().is_empty() {
+        return;
+    }
+    cookies.add(build_auth_cookie(state, current.value().to_string()));
 }
 
 pub fn build_app_cookie<'a>(state: &Arc<runtime::AppState>, name: String, value: String, same_site: SameSite) -> Cookie<'a> {
@@ -320,5 +363,220 @@ mod tests {
         let big = "meow ".repeat(1000);
         let encoding = compress(&big, &mut out, &ValidDestination::GDrive).await.unwrap();
         assert_eq!((encoding.as_str(), out.as_slice()), ("identity", big.as_bytes()));
+    }
+
+    // --- Staying signed in ---------------------------------------------------
+    //
+    // These go through a real router with the cookie layer and the real `logout`
+    // handler, because what matters is what the browser ends up being told.
+
+    use crate::config::{AppConfig, OauthConfig};
+    use axum::{
+        body::Body,
+        http::header::{COOKIE, SET_COOKIE},
+        middleware,
+        routing::{get, post},
+        Router,
+    };
+    use tower::ServiceExt;
+    use tower_cookies::CookieManagerLayer;
+
+    const SIX_MONTHS: Duration = Duration::days(180);
+
+    fn test_state(secure: bool) -> Arc<runtime::AppState> {
+        let oauth = || OauthConfig {
+            auth_url: String::new(),
+            token_url: String::new(),
+            client_id: String::new(),
+            client_secret: String::new(),
+            redirect_url: String::new(),
+            scopes: String::new(),
+        };
+        Arc::new(runtime::AppState {
+            config: AppConfig {
+                allowed_domains: vec![],
+                static_domain: String::new(),
+                bind_addr: String::new(),
+                port: 0,
+                recaptcha_key: String::new(),
+                recaptcha_secret: String::new(),
+                recaptcha_enabled: false,
+                cloudflare_api_key: String::new(),
+                cloudflare_purge_url: String::new(),
+                cloudflare_enabled: false,
+                cookie_key: String::new(),
+                cookie_salt: String::new(),
+                cookie_secure: secure,
+                update_views_interval: 0,
+                s3_bucket_url: String::new(),
+                s3_bucket: String::new(),
+                s3_prefix: String::new(),
+                aws_region: String::new(),
+                aws_access_key_id: String::new(),
+                aws_secret_access_key: String::new(),
+                aws_endpoint: String::new(),
+                discord_oauth: oauth(),
+                drive_oauth: oauth(),
+            },
+            cookie_key: tower_cookies::Key::generate(),
+            // Never connects: none of these routes touch the database.
+            db: sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://nobody@localhost/nothing")
+                .unwrap(),
+        })
+    }
+
+    /// Stands in for signing in: sets a brand new login, like `discord::finish`.
+    async fn sign_in_as_someone_else(
+        State(state): State<Arc<runtime::AppState>>,
+        cookies: Cookies,
+    ) -> &'static str {
+        let cookies = cookies.private(&state.cookie_key);
+        cookies.add(build_auth_cookie(&state, "sha256-new-ADA-2".to_string()));
+        "ok"
+    }
+
+    fn app(state: &Arc<runtime::AppState>) -> Router {
+        Router::new()
+            .route("/page", get(|| async { "hi" }))
+            .route("/logout", post(crate::logout))
+            .route("/sign-in", get(sign_in_as_someone_else))
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                refresh_auth_cookie,
+            ))
+            .layer(CookieManagerLayer::new())
+            .with_state(state.clone())
+    }
+
+    /// The `Cookie` header a browser sends back for a login of `plain`.
+    fn browser_cookie(state: &Arc<runtime::AppState>, plain: &str) -> String {
+        let name = get_cookie_name(state, "_app_session");
+        // A login is "<user>-ADA-<timestamp>" encrypted with the cookie key;
+        // minting one here (timestamp 1) is the same thing sign in does.
+        let value = mint_api_token_with(&state.cookie_key, &name, plain, 1).unwrap();
+        Cookie::new(name, value).encoded().to_string()
+    }
+
+    async fn visit(
+        state: &Arc<runtime::AppState>,
+        method: &str,
+        path: &str,
+        cookie_header: Option<String>,
+    ) -> Vec<Cookie<'static>> {
+        let mut request = Request::builder().method(method).uri(path);
+        if let Some(header) = cookie_header {
+            request = request.header(COOKIE, header);
+        }
+        let response = app(state)
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .map(|v| Cookie::parse_encoded(v.to_str().unwrap().to_string()).unwrap())
+            .collect()
+    }
+
+    /// What a login cookie says, as the app reads it.
+    fn login_of(state: &Arc<runtime::AppState>, set: &Cookie<'static>) -> Option<String> {
+        let jar = Cookies::default();
+        jar.add(set.clone());
+        jar.private(&state.cookie_key)
+            .get(set.name())
+            .map(|c| c.value().to_string())
+    }
+
+    #[tokio::test]
+    async fn the_login_cookie_survives_closing_the_browser() {
+        let state = test_state(true);
+        let cookie = build_auth_cookie(&state, "sha256-x-ADA-1".to_string());
+        assert_eq!(cookie.max_age(), Some(SIX_MONTHS));
+    }
+
+    #[tokio::test]
+    async fn other_app_cookies_stay_session_only() {
+        // The Google Drive token is deliberately short lived.
+        let state = test_state(true);
+        let cookie = build_app_cookie(&state, "_drive_token".to_string(), "t".to_string(), SameSite::Lax);
+        assert_eq!(cookie.max_age(), None);
+    }
+
+    #[tokio::test]
+    async fn a_visit_with_a_login_renews_it() {
+        let state = test_state(true);
+        let header = browser_cookie(&state, "sha256-me");
+
+        let set = visit(&state, "GET", "/page", Some(header)).await;
+
+        assert_eq!(set.len(), 1, "exactly one cookie should come back");
+        let renewed = &set[0];
+        assert_eq!(renewed.name(), "__Secure-_app_session");
+        assert_eq!(renewed.max_age(), Some(SIX_MONTHS));
+        assert_eq!(login_of(&state, renewed).as_deref(), Some("sha256-me-ADA-1"));
+        // Same flags as at sign in.
+        assert_eq!(renewed.path(), Some("/pastebin/"));
+        assert_eq!(renewed.http_only(), Some(true));
+        assert_eq!(renewed.secure(), Some(true));
+        assert_eq!(renewed.same_site(), Some(SameSite::Lax));
+    }
+
+    #[tokio::test]
+    async fn renewing_works_without_the_secure_prefix_too() {
+        let state = test_state(false);
+        let header = browser_cookie(&state, "sha256-me");
+
+        let set = visit(&state, "GET", "/page", Some(header)).await;
+
+        assert_eq!(set.len(), 1);
+        assert_eq!(set[0].name(), "_app_session");
+        assert_eq!(set[0].max_age(), Some(SIX_MONTHS));
+    }
+
+    #[tokio::test]
+    async fn visitors_without_a_login_are_left_alone() {
+        let state = test_state(true);
+        assert!(visit(&state, "GET", "/page", None).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn junk_and_foreign_logins_are_not_renewed() {
+        let state = test_state(true);
+
+        let junk = "__Secure-_app_session=not-a-real-login".to_string();
+        assert!(visit(&state, "GET", "/page", Some(junk)).await.is_empty());
+
+        // A login made with some other key (say, from before the key changed).
+        let other = test_state(true);
+        let foreign = browser_cookie(&other, "sha256-me");
+        assert!(visit(&state, "GET", "/page", Some(foreign)).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn signing_out_is_not_undone_by_the_renewal() {
+        let state = test_state(true);
+        let header = browser_cookie(&state, "sha256-me");
+
+        let set = visit(&state, "POST", "/logout", Some(header)).await;
+
+        assert_eq!(set.len(), 1, "only the removal should come back");
+        assert_eq!(set[0].name(), "__Secure-_app_session");
+        assert_eq!(set[0].max_age(), Some(Duration::ZERO));
+        assert_eq!(set[0].value(), "");
+    }
+
+    #[tokio::test]
+    async fn signing_in_as_someone_else_replaces_the_renewal() {
+        let state = test_state(true);
+        let header = browser_cookie(&state, "sha256-old");
+
+        let set = visit(&state, "GET", "/sign-in", Some(header)).await;
+
+        assert_eq!(set.len(), 1);
+        assert_eq!(login_of(&state, &set[0]).as_deref(), Some("sha256-new-ADA-2"));
+        assert_eq!(set[0].max_age(), Some(SIX_MONTHS));
     }
 }
