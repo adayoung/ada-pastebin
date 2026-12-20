@@ -100,6 +100,52 @@ pub async fn stats(db: &PgPool, user_id: &str) -> Result<DataStats, PastebinErro
     Ok(stats)
 }
 
+/// How many pastes the "Most viewed" card lists.
+pub const TOP_PASTES: i64 = 10;
+
+/// One of the most viewed pastes, with just enough to link to it.
+#[derive(FromRow)]
+pub struct TopPaste {
+    pub paste_id: String,
+    pub title: Option<String>,
+    pub views: i64,
+}
+
+impl TopPaste {
+    /// The title, or the paste's id when it doesn't have one (like My Pastes).
+    pub fn get_title(&self) -> String {
+        match self.title.as_deref() {
+            Some("") | None => self.paste_id.clone(),
+            Some(title) => title.to_string(),
+        }
+    }
+}
+
+/// The account's most viewed pastes, busiest first.
+///
+/// Encrypted pastes are left out, like on My Pastes, because a plain link can't
+/// open them. Pastes nobody has looked at yet aren't listed either, since this
+/// is a list of the most viewed ones. Ties go to the newer paste, and then to
+/// the paste id, so the order never shuffles between page loads.
+pub async fn top_pastes(db: &PgPool, user_id: &str) -> Result<Vec<TopPaste>, PastebinError> {
+    let pastes = query_as!(
+        TopPaste,
+        r#"
+        SELECT paste_id, title, views
+        FROM pastebin
+        WHERE user_id = $1 AND NOT encrypted AND views > 0
+        ORDER BY views DESC, date DESC, paste_id
+        LIMIT $2
+        "#,
+        user_id,
+        TOP_PASTES,
+    )
+    .fetch_all(db)
+    .await?;
+
+    Ok(pastes)
+}
+
 /// How many pastes were made in one calendar month (UTC), by where they went.
 #[derive(FromRow)]
 pub struct MonthCount {
@@ -485,6 +531,19 @@ mod tests {
         assert_eq!(stats.store_size(), "2 KB");
         assert_eq!(stats.drive_size(), "1 KB");
         assert_eq!(stats.since().as_deref(), Some("March 2026"));
+    }
+
+    #[test]
+    fn top_pastes_fall_back_to_their_id_when_untitled() {
+        let paste = |title: Option<&str>| TopPaste {
+            paste_id: "abc123".to_string(),
+            title: title.map(str::to_string),
+            views: 7,
+        };
+
+        assert_eq!(paste(Some("My notes")).get_title(), "My notes");
+        assert_eq!(paste(Some("")).get_title(), "abc123");
+        assert_eq!(paste(None).get_title(), "abc123");
     }
 
     #[test]

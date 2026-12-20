@@ -85,7 +85,9 @@
       </div>
     </div>
 
-    <div class="card text-bg-dark border-secondary mb-4">
+    <div class="row g-3 mb-4">
+    <div class="col-12 col-lg-7">
+    <div class="card text-bg-dark border-secondary h-100">
       <div class="card-body">
         <h2 class="h5 card-title">Your pasting skyline <span aria-hidden="true">🏙️</span></h2>
         <p class="card-text small text-light opacity-75">
@@ -121,6 +123,44 @@
           <li class="list-inline-item"><span class="legend-dot legend-drive"></span> Google Drive</li>
         </ul>
       </div>
+    </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+    <div class="card text-bg-dark border-secondary h-100">
+      <div class="card-body">
+        <h2 class="h5 card-title">Most viewed <span aria-hidden="true">🏆</span></h2>
+        <p class="card-text small text-light opacity-75">
+          Your top {{ crate::yourdata::TOP_PASTES }} pastes, by views.
+        </p>
+        {% if top_pastes.is_empty() %}
+        <p class="mb-0">
+          No views yet! Share a paste and your favourites will gather here <span aria-hidden="true">🌱</span>
+        </p>
+        {% else %}
+        <ol class="list-unstyled top-pastes mb-0">
+          {% for paste in top_pastes %}
+          <li class="d-flex align-items-baseline gap-2 py-1">
+            <span class="top-paste-rank text-center">
+              {% if loop.index == 1 %}<span aria-hidden="true">🥇</span><span class="visually-hidden">1st</span>
+              {% else if loop.index == 2 %}<span aria-hidden="true">🥈</span><span class="visually-hidden">2nd</span>
+              {% else if loop.index == 3 %}<span aria-hidden="true">🥉</span><span class="visually-hidden">3rd</span>
+              {% else %}<span class="small text-light opacity-75">{{ loop.index }}</span>
+              {% endif %}
+            </span>
+            <a class="top-paste-link text-decoration-none text-truncate flex-grow-1" href="/pastebin/{{ paste.paste_id }}"
+              title="{{ paste.get_title() }}">{{ paste.get_title() }}</a>
+            <span class="small text-light opacity-75 text-nowrap">{{ paste.views }} view{% if paste.views != 1 %}s{% endif %}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        {% endif %}
+        {% if stats.encrypted > 0 %}
+        <p class="small text-light opacity-75 mt-3 mb-0">Encrypted pastes keep their privacy, so they aren't listed <span aria-hidden="true">🔐</span></p>
+        {% endif %}
+      </div>
+    </div>
+    </div>
     </div>
 
     <p class="small text-light opacity-75">

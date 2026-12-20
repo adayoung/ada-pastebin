@@ -198,6 +198,16 @@ article div#content-terminal {
     font-size: 10px;
 }
 
+/* The "Most viewed" card. Titles shrink with an ellipsis instead of pushing the
+   view counts out of the card. */
+.top-paste-rank {
+    flex: 0 0 1.75rem;
+}
+
+.top-paste-link {
+    min-width: 0;
+}
+
 .legend-dot {
     display: inline-block;
     width: 0.85rem;

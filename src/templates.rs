@@ -1,5 +1,5 @@
 use crate::paste::{Paste, SearchPaste};
-use crate::yourdata::{ActivityBar, DataStats};
+use crate::yourdata::{ActivityBar, DataStats, TopPaste};
 use askama::Template;
 use axum::{
     http::StatusCode,
@@ -106,6 +106,8 @@ pub struct YourDataTemplate {
     pub bars: Vec<ActivityBar>,
     /// How many pastes the bars add up to.
     pub recent: i64,
+    /// The most viewed pastes, busiest first.
+    pub top_pastes: Vec<TopPaste>,
 }
 
 #[derive(Template)]
@@ -566,6 +568,14 @@ mod tests {
     }
 
     fn render_your_data(stats: DataStats, bars: Vec<ActivityBar>) -> String {
+        render_your_data_with_top(stats, bars, Vec::new())
+    }
+
+    fn render_your_data_with_top(
+        stats: DataStats,
+        bars: Vec<ActivityBar>,
+        top_pastes: Vec<TopPaste>,
+    ) -> String {
         let recent = bars.iter().map(|bar| bar.total).sum();
         YourDataTemplate {
             static_domain: "static.example.test".to_string(),
@@ -573,9 +583,18 @@ mod tests {
             stats,
             bars,
             recent,
+            top_pastes,
         }
         .render()
         .unwrap()
+    }
+
+    fn top_paste(paste_id: &str, title: Option<&str>, views: i64) -> TopPaste {
+        TopPaste {
+            paste_id: paste_id.to_string(),
+            title: title.map(str::to_string),
+            views,
+        }
     }
 
     fn december_bars(datastore: i64, drive: i64) -> Vec<ActivityBar> {
@@ -689,5 +708,92 @@ mod tests {
         let html = render_your_data(data_stats(1, 1, 0), december_bars(0, 1));
 
         assert!(html.contains("not access to your Drive"));
+    }
+
+    #[test]
+    fn your_data_lists_the_most_viewed_pastes_busiest_first() {
+        let top = vec![
+            top_paste("aaa111", Some("Gold"), 500),
+            top_paste("bbb222", Some("Silver"), 40),
+            top_paste("ccc333", Some("Bronze"), 3),
+            top_paste("ddd444", Some("Fourth"), 2),
+        ];
+        let html = render_your_data_with_top(data_stats(10, 0, 0), december_bars(10, 0), top);
+
+        assert!(html.contains("Most viewed"));
+        assert!(html.contains("Your top 10 pastes, by views."));
+        assert!(html.contains("href=\"/pastebin/aaa111\""));
+        assert!(html.contains(">Gold</a>"));
+        assert!(html.contains("500 views"));
+        assert!(html.contains("🥇"));
+        assert!(html.contains("🥈"));
+        assert!(html.contains("🥉"));
+        assert!(!html.contains("No views yet"));
+
+        let position = |text: &str| html.find(text).unwrap();
+        assert!(position(">Gold</a>") < position(">Silver</a>"));
+        assert!(position(">Silver</a>") < position(">Bronze</a>"));
+        assert!(position(">Bronze</a>") < position(">Fourth</a>"));
+    }
+
+    #[test]
+    fn your_data_numbers_the_pastes_after_the_podium() {
+        let top = (1..=5)
+            .map(|n| top_paste(&format!("id{n}"), Some(&format!("Paste {n}")), 100 - n))
+            .collect();
+        let html = render_your_data_with_top(data_stats(5, 0, 0), december_bars(5, 0), top);
+
+        assert_eq!(html.matches("🥇").count(), 1);
+        assert!(html.contains("<span class=\"small text-light opacity-75\">4</span>"));
+        assert!(html.contains("<span class=\"small text-light opacity-75\">5</span>"));
+    }
+
+    #[test]
+    fn your_data_most_viewed_uses_singular_views_and_the_id_for_untitled_pastes() {
+        let top = vec![top_paste("xyz789", None, 1)];
+        let html = render_your_data_with_top(data_stats(1, 0, 0), december_bars(1, 0), top);
+
+        assert!(html.contains("1 view<"));
+        assert!(!html.contains("1 views"));
+        assert!(html.contains(">xyz789</a>"));
+    }
+
+    #[test]
+    fn your_data_most_viewed_escapes_titles() {
+        let top = vec![top_paste("evil1", Some("<script>alert(1)</script>"), 9)];
+        let html = render_your_data_with_top(data_stats(1, 0, 0), december_bars(1, 0), top);
+
+        assert!(!html.contains("<script>alert(1)"));
+        // askama writes < and > as numeric entities.
+        assert!(html.contains("&#60;script&#62;alert(1)&#60;/script&#62;"));
+    }
+
+    #[test]
+    fn your_data_most_viewed_has_a_friendly_empty_state() {
+        let html = render_your_data(data_stats(3, 0, 0), december_bars(3, 0));
+
+        assert!(html.contains("Most viewed"));
+        assert!(html.contains("No views yet!"));
+        assert!(!html.contains("<ol class=\"list-unstyled top-pastes"));
+    }
+
+    #[test]
+    fn your_data_most_viewed_says_encrypted_pastes_are_not_listed() {
+        let with = render_your_data(data_stats(10, 0, 3), december_bars(10, 0));
+        assert!(with.contains("Encrypted pastes keep their privacy"));
+
+        let without = render_your_data(data_stats(10, 0, 0), december_bars(10, 0));
+        assert!(!without.contains("Encrypted pastes keep their privacy"));
+    }
+
+    #[test]
+    fn your_data_puts_the_skyline_and_most_viewed_side_by_side() {
+        let html = render_your_data(data_stats(3, 0, 0), december_bars(3, 0));
+
+        let skyline = html.find("Your pasting skyline").unwrap();
+        let most_viewed = html.find("Most viewed").unwrap();
+        assert!(skyline < most_viewed);
+        assert!(html.contains("col-12 col-lg-7"));
+        assert!(html.contains("col-12 col-lg-5"));
     }
 }

@@ -629,6 +629,7 @@ async fn yourdata(
     let counts = yourdata::monthly_counts(&state.db, &user_id, yourdata::window_start(now)).await?;
     let bars = yourdata::activity_bars(&counts, now);
     let recent = bars.iter().map(|bar| bar.total).sum();
+    let top_pastes = yourdata::top_pastes(&state.db, &user_id).await?;
 
     Ok((
         [
@@ -641,6 +642,7 @@ async fn yourdata(
             stats,
             bars,
             recent,
+            top_pastes,
         }),
     )
         .into_response())
