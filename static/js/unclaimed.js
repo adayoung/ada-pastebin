@@ -10,22 +10,37 @@
 // made the textarea lose it) would break that.
 (function () {
   const COOKIE_NAMES = ['_pb_session', '__Secure-_pb_session'];
+  const CONSENT_COOKIE = 'cookieconsent_status';
+  const CONSENT_ANSWERS = ['allow', 'deny', 'dismiss'];
   const DISMISS_KEY = 'claim_dismissed';
   const DISMISS_DAYS = 30;
   const DAY_MS = 24 * 60 * 60 * 1000;
   const DESKTOP_QUERY = '(min-width: 992px)'; // Bootstrap's "lg"
   const MY_PASTES_PATH = /^\/pastebin\/mypastes\/?$/;
 
-  function hasSessionCookie(cookieString) {
-    return cookieString.split(';').some((part) => {
+  // The value of the first cookie called one of `names`, or '' without one.
+  function readCookie(cookieString, names) {
+    for (const part of cookieString.split(';')) {
       const at = part.indexOf('=');
       if (at < 1) {
-        return false;
+        continue;
       }
-      const name = part.slice(0, at).trim();
-      const value = part.slice(at + 1).trim();
-      return COOKIE_NAMES.includes(name) && value.length > 0;
-    });
+      if (names.includes(part.slice(0, at).trim())) {
+        return part.slice(at + 1).trim();
+      }
+    }
+    return '';
+  }
+
+  function hasSessionCookie(cookieString) {
+    return readCookie(cookieString, COOKIE_NAMES).length > 0;
+  }
+
+  // The cookie banner (see base.js) stays up until the visitor answers it, and
+  // then remembers the answer in this cookie. No answer means it's on screen
+  // right now, and two things asking for attention at once is too crowded.
+  function consentBannerShowing(cookieString) {
+    return !CONSENT_ANSWERS.includes(readCookie(cookieString, [CONSENT_COOKIE]));
   }
 
   // Dismissed less than DISMISS_DAYS ago. A missing, mangled or future stamp
@@ -138,6 +153,11 @@
       return;
     }
     if (!hasSessionCookie(document.cookie)) {
+      return;
+    }
+    // Wait for the next page if the banner is up. Nothing is lost: the popup
+    // isn't dismissed, so it shows once the banner has been answered.
+    if (consentBannerShowing(document.cookie)) {
       return;
     }
 
