@@ -176,7 +176,6 @@ article div#content-terminal {
 .activity-chart {
     display: block;
     width: 100%;
-    max-width: 36rem;
     height: auto;
 }
 
