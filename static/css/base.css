@@ -2,6 +2,34 @@ html {
   scroll-behavior: smooth;
 }
 
+/* The "unclaimed pastes" nudge, see static/js/unclaimed.js. Tucked into the
+   bottom right corner, above the page but below modals and the cookie banner. */
+#claim-popup {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1040;
+  max-width: 20rem;
+  animation: claim-popup-in 0.25s ease-out;
+}
+
+@keyframes claim-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #claim-popup {
+    animation: none;
+  }
+}
+
 #back-to-top {
   border-radius: 0;
 
