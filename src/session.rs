@@ -186,4 +186,180 @@ mod tests {
 
         assert_eq!(claimable(&flood, &cookie).len(), MAX_SESSION_PASTES);
     }
+
+    // --- What the browser is told ---------------------------------------------
+    //
+    // These go through a real router with the cookie layer, because what matters
+    // is the Set-Cookie the browser ends up with: a removal that doesn't match
+    // the cookie's name, path and flags is ignored, and the "unclaimed pastes"
+    // nudge would never go away.
+
+    use crate::utils::tests::test_state;
+    use axum::{
+        body::Body,
+        extract::{Path, State},
+        http::{
+            header::{COOKIE, SET_COOKIE},
+            Request,
+        },
+        routing::get,
+        Router,
+    };
+    use tower::ServiceExt;
+    use tower_cookies::cookie::time::Duration;
+    use tower_cookies::CookieManagerLayer;
+
+    async fn remember(
+        State(state): State<Arc<runtime::AppState>>,
+        cookies: Cookies,
+        Path(id): Path<String>,
+    ) -> &'static str {
+        update_session(&state, &cookies, &id);
+        "ok"
+    }
+
+    async fn forget_one(
+        State(state): State<Arc<runtime::AppState>>,
+        cookies: Cookies,
+        Path(id): Path<String>,
+    ) -> &'static str {
+        forget(&state, &cookies, &[id]);
+        "ok"
+    }
+
+    fn app(state: &Arc<runtime::AppState>) -> Router {
+        Router::new()
+            .route("/remember/{id}", get(remember))
+            .route("/forget/{id}", get(forget_one))
+            .layer(CookieManagerLayer::new())
+            .with_state(state.clone())
+    }
+
+    /// Visits `path` as a browser holding `cookie_header`, and returns what it was
+    /// told to set.
+    async fn visit(
+        state: &Arc<runtime::AppState>,
+        path: &str,
+        cookie_header: Option<String>,
+    ) -> Vec<Cookie<'static>> {
+        let mut request = Request::builder().uri(path);
+        if let Some(header) = cookie_header {
+            request = request.header(COOKIE, header);
+        }
+        let response = app(state)
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .map(|v| Cookie::parse_encoded(v.to_str().unwrap().to_string()).unwrap())
+            .collect()
+    }
+
+    /// The `Cookie` header a browser sends back after being told to set `set`.
+    fn sent_back(set: &Cookie<'static>) -> String {
+        Cookie::new(set.name().to_string(), set.value().to_string())
+            .encoded()
+            .to_string()
+    }
+
+    /// The paste ids a `_pb_session` cookie holds, as the app reads them.
+    fn ids_in(state: &Arc<runtime::AppState>, set: &Cookie<'static>) -> Vec<String> {
+        let jar = Cookies::default();
+        jar.add(set.clone());
+        let plain = jar
+            .private(&state.cookie_key)
+            .get(set.name())
+            .expect("the cookie should decrypt")
+            .value()
+            .to_string();
+        serde_json::from_str(&plain).unwrap()
+    }
+
+    /// A browser that has been told to remember `ids`, one visit after another.
+    async fn browser_holding(state: &Arc<runtime::AppState>, ids: &[&str]) -> String {
+        let mut header = None;
+        let mut last = None;
+        for id in ids {
+            let set = visit(state, &format!("/remember/{id}"), header.clone()).await;
+            assert_eq!(set.len(), 1);
+            header = Some(sent_back(&set[0]));
+            last = header.clone();
+        }
+        last.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_script_can_see_the_cookie_but_not_what_is_in_it() {
+        let state = test_state(true);
+        let set = visit(&state, "/remember/paste-id-xyz", None).await;
+
+        assert_eq!(set.len(), 1);
+        let cookie = &set[0];
+        assert_eq!(cookie.name(), "__Secure-_pb_session");
+        assert_ne!(cookie.http_only(), Some(true), "unclaimed.js has to see it");
+        assert_eq!(cookie.secure(), Some(true));
+        assert_eq!(cookie.path(), Some("/pastebin/"));
+        assert_eq!(cookie.same_site(), Some(SameSite::Lax));
+        assert!(!cookie.value().contains("paste-id"), "the ids stay encrypted");
+        assert_eq!(ids_in(&state, cookie), ["paste-id-xyz"]);
+    }
+
+    #[tokio::test]
+    async fn forgetting_one_paste_keeps_the_others() {
+        let state = test_state(true);
+        let header = browser_holding(&state, &["aaa", "bbb"]).await;
+
+        let set = visit(&state, "/forget/aaa", Some(header)).await;
+
+        assert_eq!(set.len(), 1);
+        assert_eq!(ids_in(&state, &set[0]), ["bbb"]);
+        assert_ne!(set[0].http_only(), Some(true));
+        assert_eq!(set[0].path(), Some("/pastebin/"));
+    }
+
+    #[tokio::test]
+    async fn forgetting_the_last_paste_removes_the_cookie() {
+        let state = test_state(true);
+        let header = browser_holding(&state, &["aaa"]).await;
+
+        let set = visit(&state, "/forget/aaa", Some(header)).await;
+
+        assert_eq!(set.len(), 1);
+        let removal = &set[0];
+        // Same name, path and flags as when it was set, or the browser keeps it.
+        // (A `__Secure-` cookie also has to say Secure, or it is refused outright.)
+        assert_eq!(removal.name(), "__Secure-_pb_session");
+        assert_eq!(removal.path(), Some("/pastebin/"));
+        assert_eq!(removal.secure(), Some(true));
+        assert_eq!(removal.value(), "");
+        assert_eq!(removal.max_age(), Some(Duration::ZERO));
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_paste_the_cookie_never_held_changes_nothing() {
+        let state = test_state(true);
+        let header = browser_holding(&state, &["aaa"]).await;
+
+        assert!(visit(&state, "/forget/zzz", Some(header)).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn forgetting_without_a_cookie_changes_nothing() {
+        let state = test_state(true);
+
+        assert!(visit(&state, "/forget/aaa", None).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_plain_name_is_used_when_cookies_are_not_secure() {
+        let state = test_state(false);
+        let set = visit(&state, "/remember/aaa", None).await;
+
+        assert_eq!(set[0].name(), "_pb_session");
+        assert_ne!(set[0].secure(), Some(true));
+    }
 }

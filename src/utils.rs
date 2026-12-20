@@ -298,7 +298,7 @@ fn mint_api_token_with(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Read;
 
@@ -383,7 +383,9 @@ mod tests {
 
     const SIX_MONTHS: Duration = Duration::days(180);
 
-    fn test_state(secure: bool) -> Arc<runtime::AppState> {
+    /// An app state that never touches the network or the database, for tests
+    /// that go through a router.
+    pub(crate) fn test_state(secure: bool) -> Arc<runtime::AppState> {
         let oauth = || OauthConfig {
             auth_url: String::new(),
             token_url: String::new(),

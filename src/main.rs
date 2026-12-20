@@ -393,6 +393,10 @@ async fn delpaste(
 
     paste.delete(&state).await?;
 
+    // A paste that's gone can't be claimed, so this browser shouldn't remember
+    // it any more (the "you have unclaimed pastes" nudge goes by that list).
+    session::forget(&state, &cookies, std::slice::from_ref(&paste_id));
+
     // Check for the presence of the X-Requested-With header
     if headers.contains_key("X-Requested-With") {
         Ok((StatusCode::OK, "/pastebin/").into_response())
