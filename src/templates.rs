@@ -651,7 +651,7 @@ mod tests {
     fn your_data_chart_has_a_bar_for_every_month_in_two_colours() {
         let html = render_your_data(data_stats(10, 4, 0), december_bars(6, 4));
 
-        assert!(html.contains("<svg class=\"activity-chart\" viewBox=\"0 0 360 124\""));
+        assert!(html.contains("<svg class=\"activity-chart\" viewBox=\"0 0 500 124\""));
         assert_eq!(html.matches("<g>").count(), 12);
         assert!(html.contains(
             "<title>Dec 2026: 10 pastes (6 in the datastore, 4 on Google Drive)</title>"

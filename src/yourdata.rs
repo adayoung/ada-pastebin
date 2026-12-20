@@ -16,10 +16,10 @@ use sqlx::{query_as, FromRow};
 /// How many months the activity chart covers, ending with the current one.
 pub const CHART_MONTHS: u32 = 12;
 
-// The chart is drawn in a 360 x 124 box. Bars stand on `CHART_BASELINE` and the
-// month letters sit underneath them.
-pub const BAR_WIDTH: u32 = 22;
-const BAR_GAP: u32 = 8;
+// The chart is drawn in a 500 x 124 box, which the page scales to fill its card.
+// Bars stand on `CHART_BASELINE` and the month letters sit underneath them.
+pub const BAR_WIDTH: u32 = 30;
+const BAR_GAP: u32 = 12;
 const CHART_PADDING: u32 = 4;
 pub const CHART_WIDTH: u32 =
     2 * CHART_PADDING + CHART_MONTHS * BAR_WIDTH + (CHART_MONTHS - 1) * BAR_GAP;
