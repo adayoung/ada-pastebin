@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT paste_id, title, views\n        FROM pastebin\n        WHERE user_id = $1 AND NOT encrypted AND views > 0\n        ORDER BY views DESC, date DESC, paste_id\n        LIMIT $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "paste_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "paste_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "views",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "views"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "67bbde40075bfe6250ddd7dc4bc286ba985e28fbf2ddab1b9134c94a8fb4d0e4"
+}
