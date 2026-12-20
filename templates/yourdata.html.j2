@@ -88,7 +88,7 @@
     <div class="row g-3 mb-4">
     <div class="col-12 col-lg-7">
     <div class="card text-bg-dark border-secondary h-100">
-      <div class="card-body">
+      <div class="card-body d-flex flex-column">
         <h2 class="h5 card-title">Your pasting skyline <span aria-hidden="true">🏙️</span></h2>
         <p class="card-text small text-light opacity-75">
           The last {{ crate::yourdata::CHART_MONTHS }} months. Taller bars are busier months!
@@ -118,7 +118,7 @@
         {% if recent == 0 %}
         <p class="small mt-2 mb-0">A quiet year so far, no pastes in the last {{ crate::yourdata::CHART_MONTHS }} months <span aria-hidden="true">🌙</span></p>
         {% endif %}
-        <ul class="list-inline small mt-3 mb-0">
+        <ul class="list-inline small mt-auto pt-3 mb-0">
           <li class="list-inline-item"><span class="legend-dot legend-store"></span> Datastore</li>
           <li class="list-inline-item"><span class="legend-dot legend-drive"></span> Google Drive</li>
         </ul>

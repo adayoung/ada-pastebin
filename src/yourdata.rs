@@ -16,20 +16,22 @@ use sqlx::{query_as, FromRow};
 /// How many months the activity chart covers, ending with the current one.
 pub const CHART_MONTHS: u32 = 12;
 
-// The chart is drawn in a 500 x 124 box, which the page scales to fill its card.
+// The chart is drawn in a 500 x 220 box, which the page scales to fill its card.
+// It's tall on purpose: the card sits next to the 10 row "Most viewed" list, and
+// a taller chart keeps the skyline from floating in empty space.
 // Bars stand on `CHART_BASELINE` and the month letters sit underneath them.
 pub const BAR_WIDTH: u32 = 30;
 const BAR_GAP: u32 = 12;
 const CHART_PADDING: u32 = 4;
 pub const CHART_WIDTH: u32 =
     2 * CHART_PADDING + CHART_MONTHS * BAR_WIDTH + (CHART_MONTHS - 1) * BAR_GAP;
-pub const CHART_BASELINE: u32 = 100;
-pub const CHART_LABEL_Y: u32 = 116;
-pub const CHART_HEIGHT: u32 = 124;
+pub const CHART_BASELINE: u32 = 196;
+pub const CHART_LABEL_Y: u32 = 212;
+pub const CHART_HEIGHT: u32 = 220;
 
 /// The tallest a bar gets (the busiest month). It leaves a little headroom
 /// above the baseline, because the smallest slices are nudged up to be visible.
-const MAX_BAR_HEIGHT: i64 = 92;
+const MAX_BAR_HEIGHT: i64 = 188;
 
 /// The shortest a slice of a bar can be, so one lonely paste still shows up.
 const MIN_SLICE_HEIGHT: u32 = 4;
