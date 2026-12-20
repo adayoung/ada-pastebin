@@ -7,6 +7,30 @@ use tower_cookies::{Cookie, Cookies};
 /// How many of a browser's most recent pastes `_pb_session` remembers.
 pub const MAX_SESSION_PASTES: usize = 10;
 
+/// The `_pb_session` cookie holding `value`.
+///
+/// Setting it and removing it both go through here: a browser only drops a
+/// cookie whose name, path and flags match the one it stored.
+fn build_session_cookie(state: &Arc<runtime::AppState>, value: String) -> Cookie<'static> {
+    Cookie::build((utils::get_cookie_name(state, "_pb_session"), value))
+        .path("/pastebin/")
+        // Not HttpOnly, on purpose: static/js/unclaimed.js looks at whether this
+        // cookie exists to decide if it should nudge people to claim their
+        // pastes. All it can learn is that: the value is encrypted and signed by
+        // the private jar, so the script can't read the ids in it, and changing
+        // it only makes it unreadable to us. The page's CSP also keeps any script
+        // we didn't ship from running.
+        .secure(state.config.cookie_secure)
+        // Lax, not Strict: signing in with Discord ends with a redirect chain
+        // that starts on another site, and a browser holds Strict cookies back
+        // all the way along it. Without this the My Pastes page we land on
+        // couldn't see which pastes came from this browser. The routes that
+        // change anything check CSRF tokens, and this cookie is only read for
+        // listing pastes and for the ownership checks behind them.
+        .same_site(SameSite::Lax)
+        .into()
+}
+
 pub fn update_session(state: &Arc<runtime::AppState>, cookies: &Cookies, paste_id: &str) {
     let mut paste_ids = get_session(state, cookies);
 
@@ -18,20 +42,38 @@ pub fn update_session(state: &Arc<runtime::AppState>, cookies: &Cookies, paste_i
     let paste_ids = serde_json::to_string(&paste_ids).unwrap();
 
     let cookies = cookies.private(&state.cookie_key);
-    cookies.add(
-        Cookie::build((utils::get_cookie_name(state, "_pb_session"), paste_ids))
-            .path("/pastebin/")
-            .http_only(true)
-            .secure(state.config.cookie_secure)
-            // Lax, not Strict: signing in with Discord ends with a redirect chain
-            // that starts on another site, and a browser holds Strict cookies back
-            // all the way along it. Without this the My Pastes page we land on
-            // couldn't see which pastes came from this browser. The routes that
-            // change anything check CSRF tokens, and this cookie is only read for
-            // listing pastes and for the ownership checks behind them.
-            .same_site(SameSite::Lax)
-            .into(),
-    );
+    cookies.add(build_session_cookie(state, paste_ids));
+}
+
+/// Takes `claimed` out of the `_pb_session` cookie once those pastes belong to
+/// an account, and removes the cookie when nothing is left.
+///
+/// The cookie is meant to hold only pastes nobody owns yet. Leaving claimed ones
+/// behind would have the "you have unclaimed pastes" nudge keep showing up for
+/// people who have nothing left to claim.
+pub fn forget(state: &Arc<runtime::AppState>, cookies: &Cookies, claimed: &[String]) {
+    let remembered = get_session(state, cookies);
+    let remaining = without(&remembered, claimed);
+    if remaining.len() == remembered.len() {
+        return;
+    }
+
+    let cookies = cookies.private(&state.cookie_key);
+    if remaining.is_empty() {
+        cookies.remove(build_session_cookie(state, String::new()));
+    } else {
+        let remaining = serde_json::to_string(&remaining).unwrap();
+        cookies.add(build_session_cookie(state, remaining));
+    }
+}
+
+/// What `remembered` has left after taking `claimed` out, order kept.
+fn without(remembered: &VecDeque<String>, claimed: &[String]) -> VecDeque<String> {
+    remembered
+        .iter()
+        .filter(|id| !claimed.contains(id))
+        .cloned()
+        .collect()
 }
 
 /// The ids of the pastes made from this browser, oldest first.
@@ -112,6 +154,29 @@ mod tests {
     fn claimable_ignores_repeats() {
         let got = claimable(&ids(&["a", "a", "b", "a"]), &remembered(&["a", "b"]));
         assert_eq!(got, ids(&["a", "b"]));
+    }
+
+    #[test]
+    fn without_drops_only_what_was_claimed() {
+        let got = without(&remembered(&["a", "b", "c"]), &ids(&["b"]));
+        assert_eq!(got, remembered(&["a", "c"]));
+    }
+
+    #[test]
+    fn without_keeps_the_order() {
+        let got = without(&remembered(&["a", "b", "c", "d"]), &ids(&["d", "a"]));
+        assert_eq!(got, remembered(&["b", "c"]));
+    }
+
+    #[test]
+    fn without_ignores_ids_the_cookie_never_held() {
+        let got = without(&remembered(&["a", "b"]), &ids(&["stranger"]));
+        assert_eq!(got, remembered(&["a", "b"]));
+    }
+
+    #[test]
+    fn without_is_empty_once_everything_is_claimed() {
+        assert!(without(&remembered(&["a", "b"]), &ids(&["b", "a"])).is_empty());
     }
 
     #[test]

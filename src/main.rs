@@ -277,10 +277,16 @@ async fn newpaste(
     }
 
     // Create the paste
+    let anonymous = user_id.is_none();
     let paste_id = paste::new_paste(&state, &payload, score, user_id, session_id, &gdrive_token).await?;
 
-    // Update the session with the new paste_id
-    session::update_session(&state, &cookies, &paste_id);
+    // Remember the new paste in this browser, but only when nobody owns it. A
+    // signed in person's paste is theirs through their account, and the cookie
+    // is the list of pastes still waiting to be claimed (My Pastes shows them,
+    // and the page nudges people to go and claim them).
+    if anonymous {
+        session::update_session(&state, &cookies, &paste_id);
+    }
 
     // Check for the presence of the X-Requested-With header
     if headers.contains_key("X-Requested-With") {
@@ -674,6 +680,10 @@ async fn claim_pastes(
     if !paste_ids.is_empty() {
         let claimed = paste::Paste::claim(&state.db, &user_id, &paste_ids).await?;
         info!("{} claimed {} anonymous paste(s)", user_id, claimed);
+
+        // They have an owner now, so this browser no longer needs to remember
+        // them. Any that were left unticked stay in the cookie to claim later.
+        session::forget(&state, &cookies, &paste_ids);
     }
 
     Ok(Redirect::to("/pastebin/mypastes").into_response())
