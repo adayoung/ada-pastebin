@@ -13,7 +13,7 @@
 {% block title %}Ada's HTML Pastebin{% endblock %}
 
 {% block morehead %}
-<link rel="stylesheet" href="//{{ static_domain }}/static/css/pastebin.css?t=20261220b" />
+<link rel="stylesheet" href="//{{ static_domain }}/static/css/pastebin.css?t=20261221" />
 {% block captcha %}
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=helloCaptcha" defer></script>
 {% endblock %}
@@ -22,6 +22,7 @@
 {% endblock %}
 
 {% block main %}
+<a class="btn btn-light skip-link visually-hidden-focusable" href="#main">Skip to main content</a>
 <div id="wrap">
   <nav class="navbar navbar-expand-md navbar-dark mb-3" id="pastebar">
     <div class="container-fluid">
@@ -59,7 +60,7 @@
         <form class="ms-auto" action="/pastebin/search/" method="get" role="search">
           <label class="visually-hidden" for="searchbox">Search Tags</label>
           <input class="form-control tagbox" id="searchbox" name="tags" type="search" placeholder="Search Tags"
-            maxlength="250" aria-label="Search">
+            maxlength="250">
         </form>
       </div>
     </div>
@@ -71,19 +72,19 @@
         <div class="col">
           <a href="https://www.ironrealms.com/" target="_blank" rel="noopener">
             <img src="//{{ static_domain }}/static/img/iregames.webp" title="Play IRE Games!"
-              height="50" width="294.5" alt="IRE games logos" loading="lazy">
+              height="50" width="294.5" alt="Iron Realms Entertainment games" loading="lazy">
           </a>
         </div>
         <div class="col text-center">
           <a href="https://getfirefox.com/" target="_blank" rel="noopener">
             <img src="//{{ static_domain }}/static/img/fflogo.webp" title="Get the fastest Firefox ever!"
-              height="50" width="150" alt="Firefox logo" loading="lazy">
+              height="50" width="150" alt="Get Firefox" loading="lazy">
           </a>
         </div>
         <div class="col text-end">
           <a href="https://www.mudlet.org/" target="_blank" rel="noopener">
             <img src="//{{ static_domain }}/static/img/mudlet.webp" title="Play a MUD on Mudlet!"
-              height="50" width="180" alt="Mudlet logo" loading="lazy">
+              height="50" width="180" alt="Mudlet, a MUD client" loading="lazy">
           </a>
         </div>
       </div>
@@ -97,6 +98,8 @@
         </a>
       </p>
     </noscript>
+  </div>
+  <main class="container" id="main" tabindex="-1">
     {% block content %}
     <h1 class="visually-hidden">Welcome to Ada's HTML Pastebin!</h1>
     <form action="/pastebin/" id="pasteform" method="post">
@@ -193,7 +196,7 @@
         <div id="cf-turnstile"></div>
       </div>
     </div>
-  </div>
+  </main>
 </div>
 
 {% block footer %}

@@ -50,7 +50,8 @@
     <div class="col">
         <form action="/pastebin/{{ paste.paste_id }}" class="d-flex align-items-center" id="delete-form" method="delete"
             aria-label="Paste actions">
-            <span aria-label="Tags">
+            <span>
+                {% if !paste.get_tags().is_empty() %}<span class="visually-hidden">Tags:</span>{% endif %}
                 {% for tag in paste.get_tags() %}
                 <em><a class="text-decoration-none" href="/pastebin/search/?tags={{ tag }}">{{ tag }}</a></em>
                 {% endfor %}
@@ -65,10 +66,10 @@
 
                 {% if paste.gdrivedl.is_none() %}
                 {% if !paste.encrypted %}
-                <a href="#" class="btn btn-outline-secondary btn-sm c-paste-btn" id="ask-claude" title="Ask Claude"
+                <button type="button" class="btn btn-outline-secondary btn-sm c-paste-btn" id="ask-claude" title="Ask Claude"
                     aria-label="Ask Claude about this paste">
-                    ✨
-                </a>
+                    <span aria-hidden="true">✨</span>
+                </button>
                 <a href="{{ content_url }}"
                     class="btn btn-outline-secondary btn-sm c-paste-btn" id="download-btn" title="Download" aria-label="Download paste content" download>
                     <img src="//{{ static_domain }}/static/img/download.svg" height="16" width="16" alt="Download" loading="lazy" />
@@ -91,17 +92,17 @@
                 {% endif %}
 
                 {% if paste.get_format() == "log" %}
-                <a href="#" class="btn btn-outline-secondary btn-sm c-paste-btn" id="terminal-btn" title="This is an ANSI log!"
-                    aria-label="Viewing paste as ANSI log">
-                    <img src="//{{ static_domain }}/static/img/terminal.svg" height="16" width="16" alt="ANSI log!" loading="lazy" />
-                </a>
+                <span class="btn btn-outline-secondary btn-sm c-paste-btn" id="terminal-btn" title="This is an ANSI log!"
+                    role="img" aria-label="Viewing paste as ANSI log">
+                    <img src="//{{ static_domain }}/static/img/terminal.svg" height="16" width="16" alt="" loading="lazy" />
+                </span>
                 {% endif %}
 
                 {% if paste.gdrivedl.is_some() %}
-                <a href="#" class="btn btn-outline-secondary btn-sm" title="Google Drive Hosted Content!"
-                    aria-label="Google Drive hosted content">
-                    <img src="//{{ static_domain }}/static/img/drive.webp" height="16" width="16" alt="Google Drive!" loading="lazy">
-                </a>
+                <span class="btn btn-outline-secondary btn-sm" title="Google Drive Hosted Content!"
+                    role="img" aria-label="Google Drive hosted content">
+                    <img src="//{{ static_domain }}/static/img/drive.webp" height="16" width="16" alt="" loading="lazy">
+                </span>
                 {% endif %}
 
                 {% if paste.get_rcscore() == 0.5 %}
@@ -117,7 +118,7 @@
 <div class="row">
     <div class="col">
         <h1 class="visually-hidden">{{ paste.get_title() }}</h1>
-        <article id="content" role="main" aria-label="Paste content" aria-describedby="paste-content-description">
+        <article id="content" aria-label="Paste content" aria-describedby="paste-content-description">
             <p id="paste-content-description" class="visually-hidden">The paste content is loaded dynamically. The loading
                 status is announced below.</p>
             <noscript>
@@ -130,14 +131,16 @@
             </noscript>
             <iframe class="d-none" id="content-frame" src="about:blank" sandbox="allow-same-origin"
                 aria-label="Rendered HTML paste content" title="Rendered HTML paste content"></iframe>
-            <pre class="d-none text-light" id="content-text" aria-label="Plain text paste content" title="Plain text paste content"></pre>
-            <pre class="d-none text-light" id="content-terminal" aria-label="ANSI log paste content" title="ANSI log paste content"></pre>
+            <pre class="d-none text-light" id="content-text" role="region" aria-label="Plain text paste content" title="Plain text paste content"></pre>
+            <pre class="d-none text-light" id="content-terminal" role="region" aria-label="ANSI log paste content" title="ANSI log paste content"></pre>
         </article>
-        <div class="d-none text-light" id="loader" role="status" aria-live="polite" aria-atomic="true"
-            aria-label="Loading paste content">
-            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+        <div class="d-none text-light" id="loader">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
             Loading content, please wait ... <span id="loader-result"></span>
         </div>
+        <!-- The loader above gets hidden when the content arrives, and a hidden live region is never announced.
+             paste.js mirrors the loader's messages into this one, which stays put. -->
+        <div class="visually-hidden" id="paste-status" role="status" aria-live="polite" aria-atomic="true"></div>
 
         <!-- Accessible link for screen-reader users to open the raw content in a new tab -->
         <a id="open-content" class="visually-hidden" href="{{ content_url }}" target="_blank" rel="noopener"
@@ -152,5 +155,5 @@
 <input type="hidden" id="content-url" value="{{ content_url }}">
 <input type="hidden" id="encrypted" value="{{ paste.encrypted }}">
 <script src="//{{ static_domain }}/static/js/encryption.js?t=20260605"></script>
-<script src="//{{ static_domain }}/static/js/paste.js?t=20261202" type="module"></script>
+<script src="//{{ static_domain }}/static/js/paste.js?t=20261221" type="module"></script>
 {% endblock %}

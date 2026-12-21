@@ -1,5 +1,7 @@
-html {
-  scroll-behavior: smooth;
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 /* The "unclaimed pastes" nudge, see static/js/unclaimed.js. Tucked into the

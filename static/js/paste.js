@@ -247,6 +247,16 @@
         });
     };
 
+    // Screen readers: the loader is hidden once the content arrives, and a
+    // hidden live region never gets announced. Mirror whatever it says into
+    // #paste-status, which is always on the page.
+    const loaderResult = document.getElementById("loader-result");
+    const pasteStatus = document.getElementById("paste-status");
+    new MutationObserver(() => {
+      pasteStatus.textContent = loaderResult.textContent;
+    }).observe(loaderResult, { childList: true, characterData: true, subtree: true });
+    pasteStatus.textContent = "Loading paste content ...";
+
     document.getElementById("loader").classList.remove("d-none");
     let pasteID = document.getElementById("paste-id").value;
     let contentURL = document.getElementById("content-url").value;

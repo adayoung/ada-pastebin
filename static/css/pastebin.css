@@ -7,6 +7,22 @@ body {
     background: url("/static/img/bg.webp") repeat fixed 0% 0% transparent;
 }
 
+/* Skip link: parked off screen until it gets keyboard focus */
+.skip-link {
+    position: absolute;
+    top: -4rem;
+    left: 0.5rem;
+    z-index: 2000;
+}
+
+.skip-link:focus {
+    top: 0.5rem;
+}
+
+main:focus {
+    outline: none;
+}
+
 #pastebar {
     background-color: transparent !important;
     border-bottom: 1px solid #e7e7e7;
@@ -70,6 +86,9 @@ pre {
 
 pre .line::before {
     content: counter(line-numbering);
+    /* Empty alt text keeps screen readers from reading every line number out
+       loud. Browsers without support ignore this and use the line above. */
+    content: counter(line-numbering) / "";
     counter-increment: line-numbering;
     display: inline-block;
     border-right: 1px solid #2e6ca2;
