@@ -21,6 +21,24 @@ function HandleGAuthComplete(result) {
   }
 }
 
+// Put the form back the way it was, ready for another go.
+function resetPasteForm() {
+  document.getElementById("pastebtn-loading").classList.add("d-none");
+  document.getElementById("pastebtn-ready").classList.remove("d-none");
+
+  document.getElementById("pasteform-fields").removeAttribute("disabled");
+  document.getElementById("content").focus();
+
+  if (turnstileWidgetId != undefined) {
+    turnstile.remove(turnstileWidgetId);
+    turnstileWidgetId = undefined;
+  }
+  postInProgress = false;
+
+  // The server uses up the Drive token on every attempt, so ask again next time.
+  gDriveAuthPending = true;
+}
+
 async function fancyFormSubmit(token) {
   let form = document.getElementById("pasteform");
   let data = new FormData(form);
@@ -50,10 +68,9 @@ async function fancyFormSubmit(token) {
       window.encryptionKey = null; // Clean up
       console.error('Encryption failed:', e);
       alert('Oops, encryption failed! Please try again or disable encryption.');
-      document.getElementById("pastebtn-loading").classList.add("d-none");
-      document.getElementById("pastebtn-ready").classList.remove("d-none");
-      document.getElementById("pasteform-fields").removeAttribute("disabled");
-      document.getElementById("content").focus();
+      // The alert offers pasting without encryption, so let that happen.
+      document.querySelector("input[name='encrypted']").value = "false";
+      resetPasteForm();
       return;
     }
   };
@@ -97,17 +114,7 @@ async function fancyFormSubmit(token) {
           "Oops, we couldn't post your paste :( Maybe the network pipes aren't up?",
         );
       }
-      document.getElementById("pastebtn-loading").classList.add("d-none");
-      document.getElementById("pastebtn-ready").classList.remove("d-none");
-
-      document.getElementById("pasteform-fields").removeAttribute("disabled");
-      document.getElementById("content").focus();
-
-      if (turnstileWidgetId != undefined) {
-        turnstile.remove(turnstileWidgetId);
-        turnstileWidgetId = undefined;
-        postInProgress = false;
-      }
+      resetPasteForm();
     });
 }
 

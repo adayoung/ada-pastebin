@@ -65,6 +65,12 @@ pub async fn finish(
     cookies: Cookies,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, PastebinError> {
+    // They pressed Cancel on Discord's page: take them back, no fuss.
+    if params.get("error").is_some_and(|error| error == "access_denied") {
+        let next = after_cancel(oauth::take_next(&state, &cookies, "discord", FINISH_PATH));
+        return Ok((StatusCode::SEE_OTHER, [(LOCATION, next)], "").into_response());
+    }
+
     if !params.contains_key("code") || !params.contains_key("state") {
         return Err(PastebinError::Validation("No code or state parameter found!".to_string()));
     }
@@ -104,6 +110,16 @@ pub async fn finish(
 }
 
 
+/// Where to send someone who cancelled signing in.
+fn after_cancel(next: Option<String>) -> String {
+    match next {
+        // Your Data sends signed out visitors straight to Discord, so going
+        // back there would ask them to sign in all over again.
+        Some(next) if !next.starts_with("/pastebin/yourdata") => next,
+        _ => "/pastebin/".to_string(),
+    }
+}
+
 #[derive(Deserialize)]
 struct User {
     id: String,
@@ -121,4 +137,17 @@ pub async fn identify(token: &str) -> Result<String, PastebinError> {
         .map_err(|e| PastebinError::ExternalService(e.to_string()))?;
 
     Ok(user.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancelling_goes_back_without_looping() {
+        let about = "/pastebin/about".to_string();
+        assert_eq!(after_cancel(Some(about.clone())), about);
+        assert_eq!(after_cancel(Some("/pastebin/yourdata".to_string())), "/pastebin/");
+        assert_eq!(after_cancel(None), "/pastebin/");
+    }
 }
