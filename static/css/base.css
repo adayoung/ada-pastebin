@@ -40,3 +40,54 @@
   right: 0;
   z-index: 999;
 }
+
+/* Tiny fairy lights along the top edge, only while base.js says it's the season. */
+html.festive body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 1031;
+  pointer-events: none;
+  opacity: 0.75;
+  background:
+    radial-gradient(circle at 12px 2px, #ff6b6b 2.5px, transparent 3.5px),
+    radial-gradient(circle at 36px 3px, #ffd166 2.5px, transparent 3.5px),
+    radial-gradient(circle at 60px 2px, #6bd68a 2.5px, transparent 3.5px),
+    radial-gradient(circle at 84px 3px, #6bb8ff 2.5px, transparent 3.5px);
+  background-size: 96px 6px;
+}
+
+/* A little snow flurry: drifts down for a few seconds after page load, then melts. */
+@media (prefers-reduced-motion: no-preference) {
+  html.festive body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 1031;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 30px 40px, #fff 2px, transparent 3px),
+      radial-gradient(circle at 190px 90px, #fff 1.5px, transparent 2.5px),
+      radial-gradient(circle at 110px 170px, #fff 2.5px, transparent 3.5px),
+      radial-gradient(circle at 250px 230px, #fff 1.5px, transparent 2.5px);
+    background-size: 290px 260px;
+    animation:
+      snow-fall 6s linear 2 forwards,
+      snow-melt 12s ease-in forwards;
+  }
+}
+
+@keyframes snow-fall {
+  to {
+    background-position: 40px 260px;
+  }
+}
+
+@keyframes snow-melt {
+  0% { opacity: 0; }
+  10%, 70% { opacity: 0.5; }
+  100% { opacity: 0; visibility: hidden; }
+}

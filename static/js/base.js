@@ -41,3 +41,11 @@ window.addEventListener("load", function () {
     }
   })
 });
+
+// Festive season: 1 December to 6 January, by the visitor's own clock.
+(function () {
+  const today = new Date();
+  if (today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 6)) {
+    document.documentElement.classList.add('festive');
+  }
+})();
