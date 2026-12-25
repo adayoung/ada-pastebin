@@ -40,3 +40,22 @@
   right: 0;
   z-index: 999;
 }
+
+/* Tiny fairy lights along the top edge, only while base.js says it's the season. */
+html.festive body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 1031;
+  pointer-events: none;
+  opacity: 0.75;
+  background:
+    radial-gradient(circle at 12px 2px, #ff6b6b 2.5px, transparent 3.5px),
+    radial-gradient(circle at 36px 3px, #ffd166 2.5px, transparent 3.5px),
+    radial-gradient(circle at 60px 2px, #6bd68a 2.5px, transparent 3.5px),
+    radial-gradient(circle at 84px 3px, #6bb8ff 2.5px, transparent 3.5px);
+  background-size: 96px 6px;
+}
