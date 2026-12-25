@@ -75,8 +75,8 @@ html.festive body::before {
       radial-gradient(circle at 250px 230px, #fff 1.5px, transparent 2.5px);
     background-size: 290px 260px;
     animation:
-      snow-fall 6s linear 2 forwards,
-      snow-melt 12s ease-in forwards;
+      snow-fall 6s linear forwards,
+      snow-melt 6s ease-in forwards;
   }
 }
 
