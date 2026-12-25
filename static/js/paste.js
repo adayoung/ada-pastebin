@@ -133,6 +133,10 @@
       theGreateEscaper.appendChild(document.createTextNode(input));
       let output = theGreateEscaper.innerHTML;
       output = output.replace(/\r\n/g, "\n");
+      // innerHTML only escapes &, < and > -- quotes are harmless in plain text, but
+      // the ANSI log viewer later builds an <a href="..."> out of this text for
+      // OSC 8 hyperlinks, so a raw quote there could break out of that attribute.
+      output = output.replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
       return output;
     };
 
