@@ -32,6 +32,7 @@ pub struct AppConfig {
     pub cookie_salt: String,
     pub cookie_secure: bool,
     pub update_views_interval: u64,
+    pub cleanup_dry_run: bool,
 
     pub s3_bucket_url: String,
     pub s3_bucket: String,
@@ -72,6 +73,7 @@ impl AppConfig {
         // config = config.set_default("cookie_salt", "-bork-bork-").unwrap();
         config = config.set_default("cookie_secure", true).unwrap();
         config = config.set_default("update_views_interval", 300).unwrap();
+        config = config.set_default("cleanup_dry_run", true).unwrap();
 
         config = config
             .set_default("s3_bucket_url", "https://bin.ada-young.com/")

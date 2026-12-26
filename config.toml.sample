@@ -6,6 +6,7 @@ port = 2024
 cookie_key="~*~*~*~<stick a 64 character long random gibberish here!>~*~*~*~"
 cookie_salt="RRygt3Z*vZ6a*KPQ" # change this to some other 16 characters!
 update_views_interval=300
+cleanup_dry_run=true # set to false to really delete expired pastes
 cookie_secure=false # this should be true if you're on the internet!
 
 s3_bucket_url="http://localhost:2024/pastebin/s3-proxy/"

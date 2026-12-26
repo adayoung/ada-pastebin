@@ -20,6 +20,7 @@ use tower_http::trace::TraceLayer;
 use tracing::{error, info, warn};
 
 mod api;
+mod cleanup;
 mod cloudflare;
 mod config;
 mod discord;
@@ -82,6 +83,11 @@ async fn main() -> Result<(), anyhow::Error> {
     let cache_state = shared_state.clone();
     tokio::spawn(async move {
         cloudflare::cleanup_cache(&cache_state, true, true).await;
+    });
+
+    let cleanup_state = shared_state.clone();
+    tokio::spawn(async move {
+        cleanup::run(&cleanup_state).await;
     });
 
     let bind_addr = format!(
