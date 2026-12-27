@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT COALESCE(SUM(s3_content_length), 0)::bigint AS \"bytes!\"\n        FROM pastebin\n        WHERE gdrivedl IS NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b5745835afbe50e7117d358282ed2e9de9f2023f753b3cde8943352cec380bbc"
+}
