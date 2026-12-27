@@ -455,6 +455,13 @@ impl Paste {
     }
 
     pub async fn delete(&self, state: &runtime::AppState) -> Result<(), PastebinError> {
+        Paste::delete_by_id(state, &self.paste_id).await
+    }
+
+    pub async fn delete_by_id(
+        state: &runtime::AppState,
+        paste_id: &str,
+    ) -> Result<(), PastebinError> {
         let mut transaction = state.db.begin().await?;
 
         let paste = query_as!(
@@ -467,7 +474,7 @@ impl Paste {
             )
             SELECT s3_key, gdrivedl FROM paste
             "#,
-            self.paste_id
+            paste_id
         )
         .fetch_one(&mut *transaction)
         .await?;

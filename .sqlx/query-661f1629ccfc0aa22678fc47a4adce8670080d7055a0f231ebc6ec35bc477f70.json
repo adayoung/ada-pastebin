@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT paste_id FROM pastebin\n        WHERE encrypted AND last_seen < now() - interval '90 days'\n        ORDER BY last_seen\n        LIMIT $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "paste_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pastebin",
+            "name": "paste_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "661f1629ccfc0aa22678fc47a4adce8670080d7055a0f231ebc6ec35bc477f70"
+}

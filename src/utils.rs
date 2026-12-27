@@ -410,6 +410,7 @@ pub(crate) mod tests {
                 cookie_salt: String::new(),
                 cookie_secure: secure,
                 update_views_interval: 0,
+                cleanup_dry_run: true,
                 s3_bucket_url: String::new(),
                 s3_bucket: String::new(),
                 s3_prefix: String::new(),
