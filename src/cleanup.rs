@@ -126,6 +126,21 @@ async fn evictable(db: &mut PgConnection, limit: i64) -> Result<Vec<Candidate>, 
     .await
 }
 
+/// The pastes a real run would remove to get `used` down to `max`, and the
+/// bytes that would free up.
+fn pick_until_fits(candidates: Vec<Candidate>, used: i64, max: i64) -> (Vec<String>, i64) {
+    let mut ids = Vec::new();
+    let mut freed = 0;
+    for paste in candidates {
+        if used - freed <= max {
+            break;
+        }
+        freed += i64::from(paste.s3_content_length);
+        ids.push(paste.paste_id);
+    }
+    (ids, freed)
+}
+
 async fn make_room(state: &runtime::AppState, db: &mut PgConnection) -> Result<(), sqlx::Error> {
     let max = state.config.cleanup_max_bytes;
     let mut used = bucket_bytes(db).await?;
@@ -134,18 +149,7 @@ async fn make_room(state: &runtime::AppState, db: &mut PgConnection) -> Result<(
     }
 
     if state.config.cleanup_space_dry_run {
-        let mut left = used;
-        let ids: Vec<String> = evictable(db, i64::MAX)
-            .await?
-            .into_iter()
-            .take_while(|paste| {
-                let needed = left > max;
-                left -= i64::from(paste.s3_content_length);
-                needed
-            })
-            .map(|paste| paste.paste_id)
-            .collect();
-        let freed: i64 = used - left.max(0);
+        let (ids, freed) = pick_until_fits(evictable(db, i64::MAX).await?, used, max);
         info!(
             "Dry run: bucket holds {} bytes, over the {} byte cap. Would remove {} paste(s) to free {} bytes, starting with {:?}",
             used,
@@ -188,4 +192,32 @@ async fn make_room(state: &runtime::AppState, db: &mut PgConnection) -> Result<(
         warn!("Bucket is still over the {} byte cap", max);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pastes(count: usize) -> Vec<Candidate> {
+        (1..=count)
+            .map(|n| Candidate {
+                paste_id: format!("p{n}"),
+                s3_content_length: 10,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn counts_only_the_pastes_it_picks() {
+        let (ids, freed) = pick_until_fits(pastes(5), 100, 80);
+        assert_eq!(ids, ["p1", "p2"]);
+        assert_eq!(freed, 20);
+    }
+
+    #[test]
+    fn reports_what_it_can_when_there_is_not_enough() {
+        let (ids, freed) = pick_until_fits(pastes(2), 100, 0);
+        assert_eq!(ids.len(), 2);
+        assert_eq!(freed, 20);
+    }
 }
